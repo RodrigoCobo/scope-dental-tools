@@ -1,0 +1,35 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "scope-dental-tools"
+version = "0.1.0"
+description = "Scope: auxiliary tools for dental labs and clinics (scanbody swap)"
+readme = "README.md"
+license = { text = "MIT" }
+authors = [{ name = "Rodrigo Pereira Cobo" }]
+requires-python = ">=3.10"
+dependencies = [
+    "numpy>=1.24",
+    "scipy>=1.10",
+    "trimesh>=4.0",
+    "pyvista>=0.43",
+    "pyvistaqt>=0.11",
+    "PySide6>=6.5",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=7", "manifold3d>=3.0", "pyinstaller>=6.0"]
+
+[project.scripts]
+scope-scanbody = "scope.gui.scanbody_app:run"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+"scope.gui" = ["assets/*.png", "assets/fonts/*", "assets/icons/*", "assets/icons/**/*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

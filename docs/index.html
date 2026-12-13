@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Scope · Dental Tools</title>
+<meta name="description" content="Scope: auxiliary tools for dental labs and clinics. Download for Windows.">
+<meta property="og:title" content="Scope · Dental Tools">
+<meta property="og:description" content="Auxiliary tools for dental labs and clinics. Free download for Windows.">
+<meta property="og:image" content="https://rodrigocobo.github.io/scope-dental-tools/logo.png">
+<link rel="icon" href="logo.png">
+<style>
+:root{--bg:#0b1414;--bg2:#0f1d1d;--card:rgba(255,255,255,.035);--line:rgba(255,255,255,.08);--text:#eef3f2;--muted:#93a6a2;--acc:#2aa595;--acc2:#3cc4b1}
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:"Segoe UI Variable","Segoe UI",system-ui,-apple-system,sans-serif;background:var(--bg);color:var(--text);min-height:100vh;overflow-x:hidden}
+.glow{position:fixed;inset:0;pointer-events:none;background:radial-gradient(900px 600px at 75% 10%,rgba(42,165,149,.28),transparent 60%),radial-gradient(700px 500px at 0% 100%,rgba(42,165,149,.10),transparent 60%)}
+.grid{position:fixed;inset:0;pointer-events:none;background-image:linear-gradient(rgba(42,165,149,.05) 1px,transparent 1px),linear-gradient(90deg,rgba(42,165,149,.05) 1px,transparent 1px);background-size:64px 64px;mask-image:linear-gradient(to bottom,#000,transparent 85%)}
+header{position:relative;display:flex;align-items:center;gap:12px;max-width:1100px;margin:0 auto;padding:22px 28px}
+header img{width:34px;height:34px;border-radius:9px}
+header b{font-size:17px;color:var(--acc2);letter-spacing:.3px}
+header .sp{flex:1}
+select{background:var(--card);color:var(--text);border:1px solid var(--line);border-radius:10px;padding:8px 12px;font:inherit;font-size:14px;cursor:pointer}
+select option{background:#0f1d1d}
+a.gh{color:var(--muted);text-decoration:none;font-size:14px;padding:8px 12px;border-radius:10px;border:1px solid var(--line)}
+a.gh:hover{color:var(--text);border-color:rgba(60,196,177,.5)}
+main{position:relative;max-width:1100px;margin:0 auto;padding:60px 28px 40px;display:grid;grid-template-columns:1.15fr .85fr;gap:48px;align-items:center}
+.eb{color:var(--acc2);font-weight:600;font-size:13px;letter-spacing:4px}
+h1{font-size:clamp(48px,8vw,88px);line-height:1;margin:14px 0 18px;font-weight:800;letter-spacing:-2px}
+.lead{color:var(--muted);font-size:18px;line-height:1.6;max-width:560px}
+.cta{display:flex;flex-wrap:wrap;gap:14px;align-items:center;margin-top:34px}
+.btn{display:inline-flex;align-items:center;gap:12px;background:linear-gradient(135deg,var(--acc2),var(--acc));color:#05201c;font-weight:700;font-size:17px;padding:16px 28px;border-radius:14px;text-decoration:none;box-shadow:0 10px 40px rgba(42,165,149,.35);transition:transform .15s,box-shadow .15s}
+.btn:hover{transform:translateY(-2px);box-shadow:0 16px 50px rgba(42,165,149,.5)}
+.btn svg{width:22px;height:22px}
+.meta{color:var(--muted);font-size:13px;line-height:1.6}
+.meta a{color:var(--acc2)}
+.hero{position:relative;aspect-ratio:1;max-width:420px;justify-self:center;width:100%}
+.ring{position:absolute;inset:0;border-radius:50%;border:1px dashed rgba(60,196,177,.35);animation:spin 40s linear infinite}
+.ring.r2{inset:14%;border-style:solid;border-color:rgba(60,196,177,.15);animation-duration:60s;animation-direction:reverse}
+.hero img{position:absolute;inset:26%;width:48%;height:48%;border-radius:28%;box-shadow:0 30px 80px rgba(0,0,0,.6),0 0 0 1px rgba(255,255,255,.06);animation:float 6s ease-in-out infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+@keyframes float{50%{transform:translateY(-10px)}}
+section{position:relative;max-width:1100px;margin:0 auto;padding:30px 28px 20px}
+h2{font-size:24px;margin-bottom:18px}
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:14px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:20px}
+.card .ic{font-size:22px;margin-bottom:10px}
+.card b{display:block;margin-bottom:6px}
+.card p{color:var(--muted);font-size:14px;line-height:1.5}
+.tag{display:inline-block;font-size:11px;font-weight:700;color:var(--acc2);background:rgba(42,165,149,.15);border-radius:20px;padding:3px 10px;margin-left:8px;vertical-align:middle}
+.steps{counter-reset:s;display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:14px}
+.steps div{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:18px 18px 18px 56px;position:relative;color:var(--muted);font-size:14px;line-height:1.5}
+.steps div::before{counter-increment:s;content:counter(s);position:absolute;left:16px;top:16px;width:28px;height:28px;border-radius:50%;background:rgba(42,165,149,.2);color:var(--acc2);font-weight:700;display:grid;place-items:center}
+.video{position:relative;aspect-ratio:16/9;border-radius:18px;overflow:hidden;border:1px solid var(--line);box-shadow:0 30px 80px rgba(0,0,0,.5),0 0 60px rgba(42,165,149,.15);background:#000}
+.video{cursor:pointer}
+.video img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;transition:transform .4s,filter .4s;filter:brightness(.8)}
+.video:hover img{transform:scale(1.03);filter:brightness(.95)}
+.video .play{position:absolute;left:50%;top:50%;width:84px;height:84px;margin:-42px 0 0 -42px;border-radius:50%;display:grid;place-items:center;color:#05201c;background:linear-gradient(135deg,var(--acc2),var(--acc));box-shadow:0 0 0 10px rgba(60,196,177,.18),0 14px 40px rgba(0,0,0,.5);transition:transform .2s}
+.video:hover .play{transform:scale(1.08)}
+.video .play svg{width:34px;height:34px;margin-left:4px}
+.video iframe{position:absolute;inset:0;width:100%;height:100%;border:0}
+footer{position:relative;text-align:center;color:var(--muted);font-size:13px;padding:40px 20px 50px}
+footer a{color:var(--acc2);text-decoration:none}
+@media(max-width:800px){main{grid-template-columns:1fr;padding-top:30px}.hero{max-width:260px;grid-row:1}}
+</style>
+</head>
+<body>
+<div class="glow"></div><div class="grid"></div>
+<header>
+  <img src="logo.png" alt=""><b>Scope</b><span class="sp"></span>
+  <select id="lang" aria-label="Language"></select>
+  <a class="gh" href="https://github.com/RodrigoCobo/scope-dental-tools">GitHub</a>
+</header>
+<main>
+  <div>
+    <div class="eb">DENTAL TOOLS</div>
+    <h1>Scope</h1>
+    <p class="lead" data-t="lead"></p>
+    <div class="cta">
+      <a class="btn" id="dl" href="https://github.com/RodrigoCobo/scope-dental-tools/releases/latest/download/Scope-Setup.exe">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m0 0l-5-5m5 5l5-5M4 19h16"/></svg>
+        <span data-t="dl"></span>
+      </a>
+      <div class="meta"><span data-t="req"></span><br><span id="ver"></span> · <a href="https://github.com/RodrigoCobo/scope-dental-tools/releases" data-t="all"></a></div>
+    </div>
+  </div>
+  <div class="hero"><div class="ring"></div><div class="ring r2"></div><img src="logo.png" alt="Scope"></div>
+</main>
+<section>
+  <div class="video" id="vid" role="button" tabindex="0" aria-label="Play">
+    <img id="vthumb" alt="">
+    <span class="play"><svg viewBox="0 0 24 24"><path d="M8 5.5v13l11-6.5z" fill="currentColor"/></svg></span>
+  </div>
+</section>
+<section>
+  <h2 data-t="tools"></h2>
+  <div class="cards">
+    <div class="card"><div class="ic">🦷</div><b><span data-t="t1"></span><span class="tag" data-t="avail"></span></b><p data-t="t1d"></p></div>
+    <div class="card"><div class="ic">🧭</div><b data-t="soon"></b><p data-t="soond"></p></div>
+  </div>
+</section>
+<section>
+  <h2 data-t="how"></h2>
+  <div class="steps"><div data-t="s1"></div><div data-t="s2"></div><div data-t="s3"></div></div>
+</section>
+<footer><span data-t="by"></span> <b>Rodrigo Pereira Cobo</b> · <a href="https://www.linkedin.com/in/rodrigo-pereira-cobo-ba6123266/">LinkedIn</a> · <a href="https://github.com/RodrigoCobo">GitHub</a><br><br><span data-t="free"></span></footer>
+<script>
+const L={
+en:["English","Auxiliary tools for dental labs and clinics, together in one program. Free and open source.","Download for Windows","Windows 10 or 11 · 64 bit","All versions","Tools","Scanbody swap","Available","Finds the scanbodies on the scanned arch, identifies the model and swaps it for another one while keeping the implant position.","More tools on the way","New tools arrive through the automatic updates of the program.","How to install","Download the installer and open it.","Follow the steps; at the end you can create a desktop shortcut.","Scope checks for updates by itself every time it opens.","Developed by","Free and open source software under the MIT license.","Version"],
+"pt-BR":["Português (Brasil)","Ferramentas auxiliares para laboratórios e clínicas odontológicas, reunidas num só programa. Gratuito e de código aberto.","Baixar para Windows","Windows 10 ou 11 · 64 bits","Todas as versões","Ferramentas","Troca de scanbody","Disponível","Encontra os scanbodies na arcada escaneada, identifica o modelo e troca por outro mantendo a posição do implante.","Mais ferramentas a caminho","As novas ferramentas chegam pelas atualizações automáticas do programa.","Como instalar","Baixe o instalador e abra.","Siga os passos; no final você pode criar o atalho na área de trabalho.","O Scope procura atualizações sozinho toda vez que abre.","Desenvolvido por","Software gratuito e de código aberto, licença MIT.","Versão"],
+"pt-PT":["Português (Portugal)","Ferramentas auxiliares para laboratórios e clínicas de medicina dentária, reunidas num só programa. Gratuito e de código aberto.","Transferir para Windows","Windows 10 ou 11 · 64 bits","Todas as versões","Ferramentas","Substituição de scanbody","Disponível","Encontra os scanbodies na arcada digitalizada, identifica o modelo e substitui-o por outro mantendo a posição do implante.","Mais ferramentas a caminho","As novas ferramentas chegam pelas atualizações automáticas do programa.","Como instalar","Transfira o instalador e abra-o.","Siga os passos; no fim pode criar o atalho no ambiente de trabalho.","O Scope procura atualizações sozinho sempre que abre.","Desenvolvido por","Software gratuito e de código aberto, licença MIT.","Versão"],
+es:["Español","Herramientas auxiliares para laboratorios y clínicas dentales, reunidas en un solo programa. Gratis y de código abierto.","Descargar para Windows","Windows 10 u 11 · 64 bits","Todas las versiones","Herramientas","Cambio de scanbody","Disponible","Encuentra los scanbodies en la arcada escaneada, identifica el modelo y lo cambia por otro manteniendo la posición del implante.","Más herramientas en camino","Las nuevas herramientas llegan con las actualizaciones automáticas del programa.","Cómo instalar","Descargue el instalador y ábralo.","Siga los pasos; al final puede crear el acceso directo en el escritorio.","Scope busca actualizaciones solo cada vez que se abre.","Desarrollado por","Software gratuito y de código abierto, licencia MIT.","Versión"],
+fr:["Français","Des outils d'aide pour les laboratoires et cabinets dentaires, réunis dans un seul programme. Gratuit et open source.","Télécharger pour Windows","Windows 10 ou 11 · 64 bits","Toutes les versions","Outils","Remplacement de scanbody","Disponible","Trouve les scanbodies sur l'arcade numérisée, identifie le modèle et le remplace en gardant la position de l'implant.","D'autres outils arrivent","Les nouveaux outils arrivent avec les mises à jour automatiques du programme.","Installation","Téléchargez l'installateur et ouvrez-le.","Suivez les étapes ; à la fin vous pouvez créer un raccourci sur le bureau.","Scope vérifie seul les mises à jour à chaque ouverture.","Développé par","Logiciel gratuit et open source, licence MIT.","Version"],
+de:["Deutsch","Hilfswerkzeuge für Dentallabore und Zahnarztpraxen in einem Programm. Kostenlos und Open Source.","Für Windows herunterladen","Windows 10 oder 11 · 64 Bit","Alle Versionen","Werkzeuge","Scanbody Tausch","Verfügbar","Findet die Scanbodies im gescannten Kiefer, erkennt das Modell und tauscht es aus, die Implantatposition bleibt erhalten.","Weitere Werkzeuge folgen","Neue Werkzeuge kommen über die automatischen Updates des Programms.","Installation","Installer herunterladen und öffnen.","Den Schritten folgen; am Ende kann eine Desktopverknüpfung erstellt werden.","Scope sucht bei jedem Start selbst nach Updates.","Entwickelt von","Kostenlose Open Source Software, MIT Lizenz.","Version"],
+it:["Italiano","Strumenti di supporto per laboratori e studi dentistici, riuniti in un unico programma. Gratuito e open source.","Scarica per Windows","Windows 10 o 11 · 64 bit","Tutte le versioni","Strumenti","Sostituzione dello scanbody","Disponibile","Trova gli scanbody nell'arcata scansionata, riconosce il modello e lo sostituisce mantenendo la posizione dell'impianto.","Altri strumenti in arrivo","I nuovi strumenti arrivano con gli aggiornamenti automatici del programma.","Come installare","Scarica il programma di installazione e aprilo.","Segui i passaggi; alla fine puoi creare il collegamento sul desktop.","Scope cerca da solo gli aggiornamenti a ogni avvio.","Sviluppato da","Software gratuito e open source, licenza MIT.","Versione"],
+ru:["Русский","Вспомогательные инструменты для зуботехнических лабораторий и клиник в одной программе. Бесплатно и с открытым кодом.","Скачать для Windows","Windows 10 или 11 · 64 бит","Все версии","Инструменты","Замена сканбоди","Доступно","Находит сканбоди на отсканированной дуге, определяет модель и заменяет её, сохраняя положение имплантата.","Новые инструменты в пути","Новые инструменты приходят с автоматическими обновлениями программы.","Установка","Скачайте установщик и запустите его.","Следуйте шагам; в конце можно создать ярлык на рабочем столе.","Scope сам проверяет обновления при каждом запуске.","Разработчик:","Бесплатная программа с открытым кодом, лицензия MIT.","Версия"],
+uk:["Українська","Допоміжні інструменти для зуботехнічних лабораторій і клінік в одній програмі. Безкоштовно та з відкритим кодом.","Завантажити для Windows","Windows 10 або 11 · 64 біт","Усі версії","Інструменти","Заміна сканбоді","Доступно","Знаходить сканбоді на відсканованій дузі, визначає модель і замінює її, зберігаючи положення імпланта.","Нові інструменти на підході","Нові інструменти надходять з автоматичними оновленнями програми.","Встановлення","Завантажте інсталятор і запустіть його.","Виконайте кроки; наприкінці можна створити ярлик на робочому столі.","Scope сам перевіряє оновлення під час кожного запуску.","Розробник:","Безкоштовна програма з відкритим кодом, ліцензія MIT.","Версія"],
+zh:["中文","面向技工室与诊所的辅助工具，集中在一个程序中。免费且开源。","下载 Windows 版","Windows 10 或 11 · 64 位","所有版本","工具","扫描杆更换","已推出","在扫描的牙弓上找到扫描杆，识别型号，并在保持种植体位置的同时更换为其他型号。","更多工具即将推出","新工具通过程序的自动更新提供。","安装方法","下载安装程序并打开。","按步骤操作；最后可创建桌面快捷方式。","Scope 每次启动时都会自动检查更新。","开发者","免费开源软件，MIT 许可证。","版本"],
+ja:["日本語","歯科技工所とクリニックのための補助ツールをひとつのプログラムに。無料・オープンソース。","Windows 版をダウンロード","Windows 10 / 11 · 64 ビット","すべてのバージョン","ツール","スキャンボディの交換","利用可能","スキャンした歯列からスキャンボディを見つけてモデルを特定し、インプラントの位置を保ったまま別のモデルに交換します。","新しいツールを準備中","新しいツールはプログラムの自動アップデートで届きます。","インストール方法","インストーラーをダウンロードして開きます。","手順に従います。最後にデスクトップのショートカットを作成できます。","Scope は起動するたびに自動でアップデートを確認します。","開発者","無料のオープンソースソフトウェア（MIT ライセンス）。","バージョン"],
+ko:["한국어","치과 기공소와 치과를 위한 보조 도구를 하나의 프로그램에 모았습니다. 무료 오픈 소스.","Windows용 다운로드","Windows 10 또는 11 · 64비트","모든 버전","도구","스캔바디 교체","사용 가능","스캔한 악궁에서 스캔바디를 찾아 모델을 식별하고, 임플란트 위치를 유지한 채 다른 모델로 교체합니다.","더 많은 도구 준비 중","새 도구는 프로그램 자동 업데이트로 제공됩니다.","설치 방법","설치 프로그램을 다운로드하여 실행합니다.","단계를 따르세요. 마지막에 바탕화면 바로가기를 만들 수 있습니다.","Scope는 실행할 때마다 자동으로 업데이트를 확인합니다.","개발자","무료 오픈 소스 소프트웨어, MIT 라이선스.","버전"]};
+const K=["name","lead","dl","req","all","tools","t1","avail","t1d","soon","soond","how","s1","s2","s3","by","free","ver"];
+const sel=document.getElementById("lang");
+for(const c in L){const o=document.createElement("option");o.value=c;o.textContent=L[c][0];sel.appendChild(o)}
+function pick(){const s=localStorage.getItem("lang");if(s&&L[s])return s;for(const l of navigator.languages||[navigator.language]){if(L[l])return l;if(l.startsWith("pt"))return l.includes("PT")?"pt-PT":"pt-BR";const b=l.split("-")[0];if(L[b])return b}return "en"}
+let ver="";
+function apply(c){const v=L[c];document.documentElement.lang=c;sel.value=c;document.querySelectorAll("[data-t]").forEach(e=>{e.textContent=v[K.indexOf(e.dataset.t)]});document.getElementById("ver").textContent=ver?v[17]+" "+ver:""}
+sel.onchange=()=>{localStorage.setItem("lang",sel.value);apply(sel.value)};
+let cur=pick();apply(cur);
+fetch("https://api.github.com/repos/RodrigoCobo/scope-dental-tools/releases/latest").then(r=>r.json()).then(d=>{if(d.tag_name){ver=d.tag_name.replace(/^v/,"");apply(sel.value)}}).catch(()=>{});
+const vid=document.getElementById("vid");
+const vidId=()=>sel.value.startsWith("pt")?"PoEshX29-7A":"RkJDPA1BDrk";
+function setThumb(){const t=document.getElementById("vthumb");if(!t)return;const id=vidId();t.onerror=()=>{t.onerror=null;t.src="https://i.ytimg.com/vi/"+id+"/hqdefault.jpg"};t.src="https://i.ytimg.com/vi/"+id+"/maxresdefault.jpg"}
+setThumb();sel.addEventListener("change",setThumb);
+function playVid(){if(vid.querySelector("iframe"))return;vid.innerHTML='<iframe src="https://www.youtube-nocookie.com/embed/'+vidId()+'?autoplay=1&rel=0&controls=1&iv_load_policy=3&playsinline=1" title="" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen></iframe>';vid.style.cursor="default"}
+vid.onclick=playVid;vid.onkeydown=e=>{if(e.key==="Enter"||e.key===" ")playVid()};
+</script>
+</body>
+</html>

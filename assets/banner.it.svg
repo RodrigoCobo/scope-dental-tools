@@ -1,0 +1,48 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="420" viewBox="0 0 1280 420">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#0b1414"/>
+      <stop offset="0.55" stop-color="#0f1d1d"/>
+      <stop offset="1" stop-color="#08100f"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="0.78" cy="0.35" r="0.55">
+      <stop offset="0" stop-color="#2aa595" stop-opacity="0.38"/>
+      <stop offset="1" stop-color="#2aa595" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="sb" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#1f7f73"/>
+      <stop offset="0.5" stop-color="#3cc4b1"/>
+      <stop offset="1" stop-color="#1a6b61"/>
+    </linearGradient>
+    <linearGradient id="imp" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#5b6470"/>
+      <stop offset="0.5" stop-color="#aab3bd"/>
+      <stop offset="1" stop-color="#4c545e"/>
+    </linearGradient>
+  </defs>
+  <rect width="1280" height="420" fill="url(#bg)"/>
+  <rect width="1280" height="420" fill="url(#glow)"/>
+  <g stroke="#2aa595" stroke-opacity="0.08">
+    <path d="M0 105H1280M0 210H1280M0 315H1280"/>
+    <path d="M160 0V420M320 0V420M480 0V420M640 0V420M800 0V420M960 0V420M1120 0V420"/>
+  </g>
+  <text x="96" y="170" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="22" letter-spacing="6" fill="#3cc4b1" font-weight="600">DENTAL TOOLS</text>
+  <text x="92" y="262" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="104" fill="#f2f5f4" font-weight="700">Scope</text>
+  <text x="96" y="312" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="24" fill="#9fb0ad">Strumenti di odontoiatria digitale per il laboratorio e lo studio</text>
+  <!-- gum line -->
+  <linearGradient id="gum" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#c98f86" stop-opacity="0"/><stop offset="0.3" stop-color="#c98f86" stop-opacity="0.22"/><stop offset="1" stop-color="#c98f86" stop-opacity="0.22"/></linearGradient><path d="M640 305 C 760 285, 860 270, 960 278 C 1060 286, 1160 270, 1280 280 L1280 420 L640 420 Z" fill="url(#gum)"/>
+  <!-- scanbody + implant -->
+  <g transform="translate(905,70)">
+    <rect x="0" y="0" width="90" height="150" rx="10" fill="url(#sb)"/>
+    <ellipse cx="45" cy="2" rx="45" ry="12" fill="#5fe0cd"/>
+    <ellipse cx="45" cy="2" rx="18" ry="5" fill="#0f3d38"/>
+    <path d="M62 30 L90 30 L90 95 L62 95 Z" fill="#0f3d38" fill-opacity="0.35"/>
+    <rect x="4" y="150" width="82" height="70" rx="6" fill="#2aa595" fill-opacity="0.55"/>
+    <g opacity="0.75">
+      <rect x="15" y="220" width="60" height="16" rx="3" fill="url(#imp)"/>
+      <path d="M17 236 H73 L68 330 Q45 352 22 330 Z" fill="url(#imp)"/>
+      <path d="M19 254 H71 M20 272 H70 M21 290 H69 M23 308 H67" stroke="#2f363e" stroke-width="5"/>
+    </g>
+  </g>
+  <circle cx="950" cy="72" r="130" fill="none" stroke="#3cc4b1" stroke-opacity="0.25" stroke-dasharray="4 10"/>
+</svg>
