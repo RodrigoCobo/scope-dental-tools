@@ -12,10 +12,12 @@
 <style>
 :root{--bg:#0b1414;--bg2:#0f1d1d;--card:rgba(255,255,255,.035);--line:rgba(255,255,255,.08);--text:#eef3f2;--muted:#93a6a2;--acc:#2aa595;--acc2:#3cc4b1}
 *{box-sizing:border-box;margin:0;padding:0}
-html,body{max-width:100%;overflow-x:hidden;overscroll-behavior-x:none}
+html,body{max-width:100%;overflow-x:hidden;overflow-x:clip;overscroll-behavior-x:none}
+body{touch-action:pan-y pinch-zoom}
+.page{position:relative;width:100%;max-width:100vw;overflow:hidden;overflow:clip}
 img,iframe,select{max-width:100%}
 body{font-family:"Segoe UI Variable","Segoe UI",system-ui,-apple-system,sans-serif;background:var(--bg);color:var(--text);min-height:100vh;overflow-x:hidden}
-.glow{position:fixed;inset:0;pointer-events:none;background:radial-gradient(900px 600px at 75% 10%,rgba(42,165,149,.28),transparent 60%),radial-gradient(700px 500px at 0% 100%,rgba(42,165,149,.10),transparent 60%)}
+.glow{position:fixed;overflow:hidden;inset:0;pointer-events:none;background:radial-gradient(900px 600px at 75% 10%,rgba(42,165,149,.28),transparent 60%),radial-gradient(700px 500px at 0% 100%,rgba(42,165,149,.10),transparent 60%)}
 .grid{position:fixed;inset:0;pointer-events:none;background-image:linear-gradient(rgba(42,165,149,.05) 1px,transparent 1px),linear-gradient(90deg,rgba(42,165,149,.05) 1px,transparent 1px);background-size:64px 64px;mask-image:linear-gradient(to bottom,#000,transparent 85%)}
 header{position:relative;display:flex;align-items:center;gap:12px;max-width:1100px;margin:0 auto;padding:22px 28px}
 header img{width:34px;height:34px;border-radius:9px}
@@ -80,6 +82,7 @@ footer a{color:var(--acc2);text-decoration:none}
 </style>
 </head>
 <body>
+<div class="page">
 <div class="glow"></div><div class="grid"></div>
 <header>
   <img src="logo.png" alt=""><b>Scope</b><span class="sp"></span>
@@ -119,6 +122,7 @@ footer a{color:var(--acc2);text-decoration:none}
   <div class="steps"><div data-t="s1"></div><div data-t="s2"></div><div data-t="s3"></div></div>
 </section>
 <footer><span data-t="by"></span> <b>Rodrigo Pereira Cobo</b> · <a href="https://www.linkedin.com/in/rodrigo-pereira-cobo-ba6123266/">LinkedIn</a> · <a href="https://github.com/RodrigoCobo">GitHub</a><br><br><span data-t="free"></span></footer>
+</div>
 <script>
 const L={
 en:["English","Auxiliary tools for dental labs and clinics, together in one program. Free and open source.","Download for Windows","Windows 10 or 11 · 64 bit","All versions","Tools","Scanbody swap","Available","Finds the scanbodies on the scanned arch, identifies the model and swaps it for another one while keeping the implant position.","More tools on the way","New tools arrive through the automatic updates of the program.","How to install","Download the installer and open it.","Follow the steps; at the end you can create a desktop shortcut.","Scope checks for updates by itself every time it opens.","Developed by","Free and open source software under the MIT license.","Version"],
