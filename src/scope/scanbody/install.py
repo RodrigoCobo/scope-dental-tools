@@ -37,6 +37,10 @@ def _find_tool() -> list[list[str]]:
             f = Path(p) / rel
             if f.is_file():
                 cands.append((kind, str(f)))
+    # tar do próprio Windows (libarchive, Windows 10+): abre ZIP, 7z e RAR (inclusive RAR5) sem instalar nada
+    win_tar = Path(os.environ.get("SystemRoot", r"C:\Windows")) / "System32" / "tar.exe"
+    if win_tar.is_file():
+        cands.append(("tar", str(win_tar)))
     for name, kind in (("7z", "7z"), ("7zz", "7z"), ("unrar", "unrar"), ("tar", "tar"), ("bsdtar", "tar")):
         f = shutil.which(name)
         if f:
@@ -89,6 +93,23 @@ def extract(archive: Path, dest: Path) -> None:
     _extract_with_tools(archive, dest)
 
 
+def _extract_nested(base: Path, depth: int = 3) -> None:
+    """Abre os ZIP/RAR/7z que estiverem dentro do pacote (pacotes de fabricante às vezes trazem um arquivo por
+    sistema de implante), cada um numa pasta ao lado com o mesmo nome. Arquivos que não abrem são ignorados."""
+    for _ in range(depth):
+        inner = [f for f in base.rglob("*") if f.is_file() and f.suffix.lower() in ARCHIVE_EXTENSIONS]
+        if not inner:
+            return
+        for f in inner:
+            dest = f.with_name(f.stem + "_")
+            try:
+                dest.mkdir(exist_ok=True)
+                extract(f, dest)
+            except (InstallError, OSError, ValueError):
+                shutil.rmtree(dest, ignore_errors=True)
+            f.unlink(missing_ok=True)
+
+
 def _library_roots(src: Path) -> list[Path]:
     """Pastas de biblioteca dentro de `src`: a própria (com config.xml), as filhas, ou — sem xml — a própria pasta
     de malhas."""
@@ -117,29 +138,39 @@ def install(source: str | Path, root: str | Path, overwrite: bool = False, repla
                 raise InstallError(f"unsupported file: {source.suffix}")
             tmp = Path(tempfile.mkdtemp(prefix="scope_lib_"))
             extract(source, tmp)
+            _extract_nested(tmp)
             base, label = tmp, source.stem
         else:
             base, label = source, source.name
+            if any(f.suffix.lower() in ARCHIVE_EXTENSIONS for f in source.rglob("*") if f.is_file()):
+                # pasta com pacotes compactados dentro: copia para uma pasta temporária e abre lá
+                tmp = Path(tempfile.mkdtemp(prefix="scope_lib_"))
+                shutil.copytree(source, tmp / source.name)
+                _extract_nested(tmp / source.name)
+                base = tmp / source.name
         roots = _library_roots(base)
         if not any(scan_library(r) for r in roots):
             raise InstallError("no scanbody found")
-        clash = []
-        plan = []
-        for r in roots:
-            name = (label if r == base else r.name) or r.name
-            name = "".join(c for c in name if c not in '<>:"/\\|?*').strip() or "library"
-            dest = root / name
-            if dest.exists() and not (overwrite or (replace_names and name in replace_names)):
-                clash.append(name)
-            plan.append((r, dest, name))
+        clean = lambda n: "".join(c for c in n if c not in '<>:"/\\|?*').strip() or "library"  # noqa: E731
+        flat = len(roots) > 1 and all(r.parent == base for r in roots)
+        if flat:
+            # pasta com várias bibliotecas lado a lado (ex.: a pasta `library`): cada uma vira uma biblioteca
+            plan = [(r, root / clean(r.name), [r]) for r in roots]
+        else:
+            # pacote do fabricante (bibliotecas em subpastas, às vezes com o mesmo nome em versões diferentes):
+            # uma biblioteca só com o nome do pacote, mantendo dentro a estrutura original. Nada se sobrescreve e
+            # malhas soltas do pacote (arquivos para imprimir, escaneamentos de demonstração) não são copiadas.
+            plan = [(base, root / clean(label), roots)]
+        clash = [d.name for _, d, _ in plan if d.exists() and not (overwrite or (replace_names and d.name in replace_names))]
         if clash:
             raise FileExistsError(clash)
         names = []
-        for r, dest, name in plan:
+        for b, dest, rs in plan:
             if dest.exists():
                 shutil.rmtree(dest)
-            shutil.copytree(r, dest)
-            names.append(name)
+            for r in rs:
+                shutil.copytree(r, dest / r.relative_to(b), dirs_exist_ok=True)
+            names.append(dest.name)
         return Installed(names, max(0, len(scan_library(root)) - before))
     finally:
         if tmp is not None:

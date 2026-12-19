@@ -4,8 +4,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from PySide6.QtCore import QObject, QSettings, QUrl, Signal
-from PySide6.QtGui import QColor, QDesktopServices, QFont, QPainter, QPixmap
+from PySide6.QtCore import QObject, QSettings, QSize, QUrl, Signal
+from PySide6.QtGui import QColor, QDesktopServices, QFont, QIcon, QPainter, QPixmap
 from PySide6.QtWidgets import (
     QFileDialog, QFrame, QHBoxLayout, QLabel, QListWidget, QListWidgetItem, QMessageBox, QProgressBar, QPushButton,
     QButtonGroup, QGridLayout, QScrollArea, QStackedWidget, QVBoxLayout, QWidget,
@@ -14,6 +14,8 @@ from PySide6.QtWidgets import (
 from PySide6.QtCore import Qt
 
 from ..i18n import t
+from ..scanbody.library import library_logo
+from .icons import brand_logo
 from ..scanbody.install import ARCHIVE_EXTENSIONS, InstallError, NoExtractor, install, installed_libraries, remove_library
 from ..scanbody import catalog
 from ..scanbody.library import default_root, scan_library
@@ -146,15 +148,20 @@ class LibraryView(QWidget):
         self.drop.filesDropped.connect(self.install_paths)
         self.drop.clicked.connect(self.choose_folder)
         self.stack.addWidget(self.drop)
-        busy = QWidget(); bl = QVBoxLayout(busy); bl.setAlignment(Qt.AlignCenter); bl.setSpacing(14)
-        lb = QLabel(t("libs.installing")); lb.setObjectName("h2"); lb.setAlignment(Qt.AlignCenter)
-        bar = QProgressBar(); bar.setRange(0, 0); bar.setFixedSize(320, 8); bar.setTextVisible(False)
-        bl.addWidget(lb); bl.addWidget(bar, 0, Qt.AlignCenter)
-        self.stack.addWidget(busy)
         left.addWidget(self.stack, 1)
+        # andamento da instalação: uma linha fixa abaixo da área (a tela não troca nem muda de tamanho)
+        self.busy = QWidget(); bl = QHBoxLayout(self.busy); bl.setContentsMargins(2, 0, 2, 0); bl.setSpacing(10)
+        lb = QLabel(t("libs.installing")); lb.setObjectName("muted")
+        bar = QProgressBar(); bar.setRange(0, 0); bar.setFixedHeight(6); bar.setTextVisible(False)
+        bl.addWidget(lb); bl.addWidget(bar, 1)
+        self.busy.setFixedHeight(18)
+        pol = self.busy.sizePolicy(); pol.setRetainSizeWhenHidden(True); self.busy.setSizePolicy(pol)
+        self.busy.hide()
+        left.addWidget(self.busy)
         row = QHBoxLayout()
         b1 = QPushButton(t("libs.choose.folder")); b1.setMinimumHeight(38); b1.clicked.connect(self.choose_folder)
         b2 = QPushButton(t("libs.choose.file")); b2.setMinimumHeight(38); b2.clicked.connect(self.choose_file)
+        self._pick_buttons = (b1, b2)
         row.addWidget(b1); row.addWidget(b2)
         left.addLayout(row)
         self.msg = QLabel(""); self.msg.setWordWrap(True); self.msg.setTextFormat(Qt.RichText)
@@ -164,7 +171,8 @@ class LibraryView(QWidget):
         side = QFrame(); side.setObjectName("panel"); side.setFixedWidth(360)
         sl = QVBoxLayout(side); sl.setContentsMargins(16, 14, 16, 14); sl.setSpacing(8)
         sl.addWidget(section_title(t("libs.installed")))
-        self.lst = QListWidget(); sl.addWidget(self.lst, 1)
+        self.lst = QListWidget(); self.lst.setIconSize(QSize(40, 40)); self.lst.setSpacing(3)
+        sl.addWidget(self.lst, 1)
         row = QHBoxLayout()
         self.btn_rm = QPushButton(t("libs.remove")); self.btn_rm.clicked.connect(self.remove_selected)
         self.btn_open = QPushButton(t("libs.open")); self.btn_open.clicked.connect(self.open_folder)
@@ -278,16 +286,33 @@ class LibraryView(QWidget):
         return Path(self.settings.value("scanbody/root", "") or default_root())
 
     def refresh(self):
+        """Relê as bibliotecas em segundo plano (leva ~1 s com muitas) e troca a lista de uma vez, sem piscar."""
+        self.lb_path.setText(t("libs.folder", path=str(self.root)))
+        root = self.root
+        self._refresh_id = getattr(self, "_refresh_id", 0) + 1
+        rid = self._refresh_id
+
+        def read(progress=None):
+            return [(name, n, library_logo(root / name)) for name, n in installed_libraries(root)]
+
+        start_task(self, read, on_done=lambda libs: self._fill(libs, rid), on_fail=lambda _tb: None)
+
+    def _fill(self, libs, rid):
+        if rid != getattr(self, "_refresh_id", 0):
+            return  # uma leitura mais nova já foi pedida
+        keep = self.lst.currentItem().data(Qt.UserRole) if self.lst.currentItem() else None
+        self.lst.setUpdatesEnabled(False)
         self.lst.clear()
-        libs = installed_libraries(self.root)
-        for name, n in libs:
-            it = QListWidgetItem(f"{name}   ·   {t('libs.count', n=n)}")
+        for name, n, logo in libs:
+            it = QListWidgetItem(f"{name}\n{t('libs.count', n=n)}")
+            it.setIcon(QIcon(brand_logo(logo, name, 40)))
             it.setData(Qt.UserRole, name)
             self.lst.addItem(it)
+            if name == keep:
+                self.lst.setCurrentItem(it)
         if not libs:
             it = QListWidgetItem(t("libs.none")); it.setFlags(Qt.NoItemFlags); self.lst.addItem(it)
-        self.btn_rm.setEnabled(bool(libs))
-        self.lb_path.setText(t("libs.folder", path=str(self.root)))
+        self.lst.setUpdatesEnabled(True)
         if getattr(self, "cards", None) and self.pages.currentIndex() == 1:
             self._refresh_cards()
 
@@ -309,24 +334,30 @@ class LibraryView(QWidget):
             return
         self._queue = paths[1:]
         self._busy = True
-        self.msg.setText("")
-        self.stack.setCurrentIndex(1)
+        self._set_busy(True)
         start_task(self, _install_task, paths[0], str(self.root), replace, on_done=self._done, on_fail=self._fail)
+
+    def _set_busy(self, on: bool):
+        self.busy.setVisible(on)
+        self.drop.setEnabled(not on)
+        for b in self._pick_buttons:
+            b.setEnabled(not on)
 
     def _next(self):
         self._busy = False
-        self.stack.setCurrentIndex(0)
+        self._set_busy(False)
         if self._queue:
             self.install_paths(self._queue)
 
     def _fail(self, tb):
         self._busy = False
-        self.stack.setCurrentIndex(0)
+        self._set_busy(False)
         self.msg.setText(f"<span style='color:{theme.DANGER}'>{t('libs.fail', e=tb[-300:])}</span>")
 
     def _done(self, r):
-        self.stack.setCurrentIndex(0)
         self._busy = False
+        if not (self._queue and "clash" not in r):
+            self._set_busy(False)
         if "clash" in r:
             names = ", ".join(r["clash"])
             if QMessageBox.question(self, t("libs.title"), t("libs.replace", name=names)) == QMessageBox.Yes:

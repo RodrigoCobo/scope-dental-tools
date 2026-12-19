@@ -93,6 +93,13 @@ def download(up: Update, progress=None) -> Path:
     return dest
 
 
+def _clean_env() -> dict:
+    """Ambiente para a versão nova: sem a escala de tela escolhida por esta sessão (a nova escolhe a dela)."""
+    env = dict(os.environ)
+    env.pop("QT_SCALE_FACTOR", None)
+    return env
+
+
 def _app_dir() -> Path:
     return Path(sys.executable).resolve().parent
 
@@ -105,7 +112,8 @@ def install_and_restart(pkg: Path) -> None:
       Os arquivos do usuário (bibliotecas em Documentos, configurações) não ficam nessa pasta e não são tocados.
     """
     if pkg.suffix.lower() == ".exe":
-        subprocess.Popen([str(pkg), "/SILENT", "/SP-", "/NORESTART", "/SUPPRESSMSGBOXES", "/CLOSEAPPLICATIONS"], close_fds=True)
+        subprocess.Popen([str(pkg), "/SILENT", "/SP-", "/NORESTART", "/SUPPRESSMSGBOXES", "/CLOSEAPPLICATIONS"],
+                         close_fds=True, env=_clean_env())
         return
     src = pkg.parent / "novo"
     with zipfile.ZipFile(pkg) as z:
@@ -129,4 +137,4 @@ def install_and_restart(pkg: Path) -> None:
         f'start "" "{app / exe_name}"\r\n',
         encoding="mbcs" if sys.platform == "win32" else "utf-8")
     flags = 0x08000000 if sys.platform == "win32" else 0  # CREATE_NO_WINDOW
-    subprocess.Popen(["cmd", "/c", str(script)], creationflags=flags, close_fds=True)
+    subprocess.Popen(["cmd", "/c", str(script)], creationflags=flags, close_fds=True, env=_clean_env())

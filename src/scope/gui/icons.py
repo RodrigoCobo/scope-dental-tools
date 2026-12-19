@@ -225,3 +225,37 @@ def illustration(kind: str, w: int = 360, h: int = 150, accent: str = "#1fa595")
 
 def sized(ic: QIcon, n: int = 22) -> QSize:
     return QSize(n, n)
+
+
+_LOGO_CACHE: dict = {}
+
+
+def brand_logo(path, name: str = "", size: int = 32):
+    """Logo de uma biblioteca/marca num quadrado claro de cantos arredondados (a imagem do fabricante, inteira e
+    centralizada). Sem imagem legível: as iniciais da marca num quadrado colorido."""
+    from PySide6.QtCore import QRectF
+    from PySide6.QtGui import QColor, QFont, QImage, QPainter, QPainterPath, QPixmap
+    key = (str(path or ""), name, size)
+    if key in _LOGO_CACHE:
+        return _LOGO_CACHE[key]
+    img = QImage(str(path)) if path else QImage()
+    dpr = 2
+    pm = QPixmap(size * dpr, size * dpr); pm.fill(Qt.transparent); pm.setDevicePixelRatio(dpr)
+    p = QPainter(pm); p.setRenderHint(QPainter.Antialiasing); p.setRenderHint(QPainter.SmoothPixmapTransform)
+    clip = QPainterPath(); clip.addRoundedRect(QRectF(0, 0, size, size), size * .22, size * .22)
+    if not img.isNull():
+        p.fillPath(clip, QColor("#ffffff")); p.setClipPath(clip)
+        pad = size * .1
+        box = QRectF(pad, pad, size - 2 * pad, size - 2 * pad)
+        sc = min(box.width() / img.width(), box.height() / img.height())
+        w, h = img.width() * sc, img.height() * sc
+        p.drawImage(QRectF(box.center().x() - w / 2, box.center().y() - h / 2, w, h), img)
+    else:
+        hue = sum(map(ord, name or "?")) * 37 % 360
+        p.fillPath(clip, QColor.fromHsl(hue, 120, 90))
+        f = QFont(); f.setBold(True); f.setPixelSize(int(size * .38)); p.setFont(f); p.setPen(QColor("white"))
+        ini = "".join(w[0] for w in (name or "?").replace(".", " ").replace("_", " ").split()[:2]).upper()
+        p.drawText(QRectF(0, 0, size, size), Qt.AlignCenter, ini)
+    p.end()
+    _LOGO_CACHE[key] = pm
+    return pm

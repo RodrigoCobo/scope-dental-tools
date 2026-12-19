@@ -337,8 +337,6 @@ def test_library_click_center_and_asymmetric_axis_are_read(tmp_path):
 def _real_cases():
     import os
     f = Path(__file__).with_name("scanbody_cases.json")
-    if not f.exists():  # arcadas reais (dados de pacientes) não vão para o repositório
-        return []
     root = Path(__file__).resolve().parents[1]
     out = []
     for c in json.loads(f.read_text(encoding="utf-8"))["casos"]:
@@ -367,3 +365,59 @@ def test_real_arches_match_user_answers(scan_f, expected):
         assert np.linalg.norm(top(f) - exp["topo"]) < 2.0, exp
         names = [e.name for e in (f.equivalents or [f.entry])] + [f.entry.name]
         assert any(exp["modelo"] in n for n in names), (exp, f.entry.name)
+
+
+# ---------------------------------------------------------------- bibliotecas do exocad com outro eixo oclusal
+
+def _exocad_lib(folder: Path, up=(0, 1, 0), supplier="ODONTOFIX IND. E COM. DE MAT. ODONTOLOGICO LTDA-EPP"):
+    """Biblioteca mínima do exocad com o scanbody de pé no eixo `up` (como DSP e Odontofix, que usam Y)."""
+    folder.mkdir(parents=True, exist_ok=True)
+    m = trimesh.creation.cylinder(radius=2.0, height=10.0, sections=48)
+    m.apply_translation([0, 0, 5.0])  # de pé em +Z, base na plataforma (z = 0)
+    r = Rotation.align_vectors([up], [[0, 0, 1]])[0].as_matrix()
+    m.vertices = m.vertices @ r.T
+    m.export(folder / "sb.stl")
+    (folder / "logo.png").write_bytes(b"")
+    ux, uy, uz = up
+    (folder / "config.xml").write_text(f"""<?xml version="1.0" encoding="utf-8"?>
+<ImplantLibraryEntry>
+  <AxisOcclusal><x>{ux}</x><y>{uy}</y><z>{uz}</z></AxisOcclusal>
+  <AxisAsymmetric><x>1</x><y>0</y><z>0</z></AxisAsymmetric>
+  <DisplayInformation>Teste</DisplayInformation>
+  <Supplier>{supplier}</Supplier>
+  <SupplierV4IconFilename>logo.png</SupplierV4IconFilename>
+  <TypeConfig><ImplantTypeConfig><MarkerFilename>sb.stl</MarkerFilename><DisplayInformation>A</DisplayInformation>
+  </ImplantTypeConfig></TypeConfig>
+</ImplantLibraryEntry>""", encoding="utf-8")
+
+
+@pytest.mark.parametrize("up", [(0, 1, 0), (0, 0, 1), (1, 0, 0), (0, -1, 0)])
+def test_exocad_axis_occlusal_any_direction(tmp_path, up):
+    """O eixo oclusal declarado no config.xml vira +Z: o scanbody fica de pé, com a largura certa, qualquer que seja
+    o eixo que a biblioteca usar."""
+    from scope.scanbody.library import usable
+    _exocad_lib(tmp_path / "lib", up)
+    ents = scan_library(tmp_path)
+    ok, warns = usable(ents)
+    assert len(ok) == 1 and not warns
+    e = ok[0]
+    assert abs(e.height - 10.0) < 0.05 and abs(e.radius - 2.0) < 0.05
+    assert e.manufacturer == "Odontofix" and e.logo is not None and e.logo.name == "logo.png"
+
+
+def test_install_package_keeps_nested_libraries(tmp_path):
+    """Um pacote com várias bibliotecas (inclusive com o mesmo nome de pasta em lugares diferentes) vira uma
+    biblioteca só, sem uma sobrescrever a outra; malhas soltas do pacote não entram."""
+    import zipfile
+    from scope.scanbody.install import install, installed_libraries
+    src = tmp_path / "pkg"
+    _exocad_lib(src / "v1" / "implant" / "Lib_A")
+    _exocad_lib(src / "v2" / "implant" / "Lib_A")
+    trimesh.creation.box((30, 30, 30)).export(src / "demo_scan.stl")
+    z = tmp_path / "Pacote.zip"
+    with zipfile.ZipFile(z, "w") as zf:
+        for f in src.rglob("*"):
+            zf.write(f, f.relative_to(src))
+    res = install(z, tmp_path / "root")
+    assert res.names == ["Pacote"] and res.added == 2
+    assert installed_libraries(tmp_path / "root") == [("Pacote", 2)]

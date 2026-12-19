@@ -8,11 +8,11 @@ from pathlib import Path
 
 import numpy as np
 import pyvista as pv
-from PySide6.QtCore import QSettings, QSize, Qt, Signal
+from PySide6.QtCore import QSettings, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QFont, QIcon, QImage, QPixmap
 from PySide6.QtWidgets import (
     QCheckBox, QComboBox, QDialog, QMenu, QDialogButtonBox, QFileDialog, QLineEdit, QTreeWidget, QTreeWidgetItem, QFrame, QHBoxLayout, QLabel, QListWidget, QListWidgetItem, QMessageBox,
-    QProgressBar, QPushButton, QStackedWidget, QVBoxLayout, QWidget,
+    QApplication, QProgressBar, QPushButton, QSizePolicy, QStackedWidget, QVBoxLayout, QWidget,
 )
 from pyvistaqt import QtInteractor
 
@@ -23,7 +23,7 @@ from ..scanbody.library import ScanbodyEntry, compatible_many, default_root, sca
 from ..scanbody.swap import Swap, apply_swaps, check_swap, make_swap, removal_mask, verify_export
 from ..i18n import num, t
 from . import theme
-from .icons import icon
+from .icons import brand_logo, icon
 from .widgets import DropZone, round_button, section_title, start_task
 
 SCAN_COLOR = np.array([226, 220, 208], np.uint8)
@@ -77,6 +77,32 @@ def _work(path, root, progress=None):
     for f in found:
         f.removed = removal_mask(scan, f.entry, f.matrix)  # triângulos do scanbody antigo (para esconder/retirar)
     return {"scan": scan, "entries": entries, "warns": warns, "found": found}
+
+
+def _load_work(path, root, progress=None):
+    """Tarefa: só lê a arcada e a biblioteca (a arcada abre no 3D para o usuário marcar os scanbodies)."""
+    say = progress or (lambda _m: None)
+    say("loading.arch")
+    scan = load_mesh(path)
+    say("loading.lib")
+    entries, warns = usable(scan_library(root))
+    return {"scan": scan, "entries": entries, "warns": warns}
+
+
+def _save_work(scan, swaps, path, progress=None):
+    """Tarefa: monta a arcada com as trocas, grava e confere o arquivo gravado."""
+    out = apply_swaps(scan, swaps)
+    out.export(path)
+    return {"path": path, "check": verify_export(scan, swaps, path)}
+
+
+def _detect_work(scan, entries, points, progress=None):
+    """Tarefa: identifica os scanbodies nos pontos marcados (points=None: procura na arcada toda)."""
+    say = progress or (lambda _m: None)
+    found = identify(scan, entries, say, points=points) if entries else []
+    for f in found:
+        f.removed = removal_mask(scan, f.entry, f.matrix)
+    return {"scan": scan, "entries": entries, "warns": [], "found": found}
 
 
 def _add_work(scan, entries, point, up, known, index, progress=None):
@@ -168,6 +194,18 @@ def _tint(col):
     return np.clip(c * 0.62 + acc * 0.38 + 15, 0, 255).astype(c.dtype)
 
 
+class _AutoLabel(QLabel):
+    """Rótulo que some quando está vazio (não ocupa espaço no painel à toa)."""
+
+    def __init__(self, text: str = ""):
+        super().__init__(text)
+        self.setVisible(bool(text))
+
+    def setText(self, text: str) -> None:  # noqa: N802 (nome do Qt)
+        super().setText(text)
+        self.setVisible(bool(text))
+
+
 class LoadingRing(QWidget):
     """Loading moderno: anel girando com cauda em degradê, progresso que anda suave até o valor, porcentagem
     no meio e uma barra fina com brilho correndo. Nunca fica parado (60 quadros por segundo)."""
@@ -187,12 +225,20 @@ class LoadingRing(QWidget):
         self._min, self._max = lo, hi
 
     def setValue(self, v):
-        self._target = float(v)
-        if v == 0:
+        self._raw = float(v)
+        span = self._max - self._min
+        self._target = 100.0 * (float(v) - self._min) / span if span > 0 else float(v)
+        if v <= self._min:
             self._shown = 0.0
 
     def value(self):
-        return int(self._target)
+        return int(getattr(self, "_raw", self._target))
+
+    def maximum(self):
+        return self._max
+
+    def setFormat(self, _fmt):                      # compatível com QProgressBar (o texto fica no anel)
+        pass
 
     def _busy(self):
         return self._max == 0
@@ -310,7 +356,7 @@ class ModelPicker(QDialog):
         self.search = QLineEdit(); self.search.setPlaceholderText(t("model.search")); self.search.setMinimumHeight(34)
         self.search.textChanged.connect(self._filter)
         left.addWidget(self.search)
-        self.tree = QTreeWidget(); self.tree.setHeaderHidden(True); self.tree.setIndentation(16)
+        self.tree = QTreeWidget(); self.tree.setHeaderHidden(True); self.tree.setIndentation(16); self.tree.setIconSize(QSize(28, 28))
         self.tree.setStyleSheet(TREE_QSS); self.tree.setAnimated(True); self.tree.setUniformRowHeights(False)
         left.addWidget(self.tree, 1)
         note_lb = QLabel(t("model.note") if note is None else note); note_lb.setObjectName("muted"); note_lb.setWordWrap(True)
@@ -359,6 +405,8 @@ class ModelPicker(QDialog):
             ri.setExpanded(True)
         for brand, fams in brands.items():
             bi = QTreeWidgetItem([f"{brand}   ·   {sum(len(v) for v in fams.values())}"])
+            logo = next((e.logo for v in fams.values() for e in v if getattr(e, "logo", None)), None)
+            bi.setIcon(0, QIcon(brand_logo(logo, brand, 28)))
             bi.setData(0, Qt.UserRole, None)
             fb = bi.font(0); fb.setBold(True); fb.setPointSizeF(11.0); bi.setFont(0, fb)
             bi.setForeground(0, QColor(theme.ACCENT_HOVER))
@@ -438,6 +486,188 @@ def _quality(f: Found) -> tuple[str, str]:
     return t("q.partial"), theme.WARN
 
 
+class _Mark(QWidget):
+    """Marcação 2D por cima do 3D: bolinha verde e "Scanbody N". Fica presa ao ponto da arcada ao girar."""
+    clicked = Signal(object)
+
+    def __init__(self, parent, point, n: int):
+        super().__init__(parent)
+        self.point = np.asarray(point, float)
+        self.setCursor(Qt.PointingHandCursor)
+        self.setAttribute(Qt.WA_TranslucentBackground)
+        self.selected = False
+        self.set_number(n)
+
+    def set_number(self, n: int):
+        from PySide6.QtGui import QFontMetrics
+        self.n = n
+        self.text = t("sb.n", n=n)
+        # a mesma fonte mede e desenha (a folha de estilo do tema não entra no QPainter)
+        self._font = QFont(QApplication.font()); self._font.setPixelSize(12); self._font.setBold(True)
+        fm = QFontMetrics(self._font)
+        self._tw = fm.horizontalAdvance(self.text)
+        self._th = max(20, fm.height() + 6)
+        self.setFixedSize(28 + self._tw + 14, self._th + 6)
+        self.update()
+
+    def anchor(self):  # onde fica o centro da bolinha, dentro do widget
+        return 11, self.height() // 2
+
+    def paintEvent(self, _e):
+        from PySide6.QtGui import QPainter, QPen
+        p = QPainter(self); p.setRenderHint(QPainter.Antialiasing); p.setRenderHint(QPainter.TextAntialiasing)
+        h = self.height(); cy = h // 2
+        # etiqueta
+        p.setPen(Qt.NoPen); p.setBrush(QColor(20, 24, 26, 215))
+        p.drawRoundedRect(14, 3, self.width() - 15, h - 6, (h - 6) / 2, (h - 6) / 2)
+        p.setFont(self._font); p.setPen(QColor("white"))
+        p.drawText(28, 3, self._tw + 4, h - 6, Qt.AlignVCenter | Qt.AlignLeft, self.text)
+        # bolinha
+        p.setPen(QPen(QColor("white"), 2)); p.setBrush(QColor("#ef4444" if self.selected else "#22c55e"))
+        p.drawEllipse(3, cy - 8, 16, 16)
+        p.end()
+
+    # o clique na bolinha fica nela: não pode chegar ao 3D (o 3D receberia o "apertar" sem o "soltar" e
+    # continuaria girando com o mouse solto)
+    def mousePressEvent(self, e):
+        e.accept()
+
+    def mouseMoveEvent(self, e):
+        e.accept()
+
+    def mouseDoubleClickEvent(self, e):
+        e.accept()
+
+    def mouseReleaseEvent(self, e):
+        e.accept()
+        if e.button() == Qt.LeftButton:
+            self.clicked.emit(self)
+
+
+class _MarkLayer:
+    """As marcações da etapa "clique em cima de cada scanbody": bolinhas 2D presas aos pontos da arcada,
+    a lixeira vermelha em cima da bolinha clicada e o botão Detectar no canto inferior direito."""
+
+    def __init__(self, view: "ScanbodyView"):
+        self.view = view
+        self.host = view.plotter.interactor
+        self.marks: list[_Mark] = []
+        self.active: _Mark | None = None
+        self.on = False
+        h = self.host
+        self.trash = QPushButton(h); self.trash.setIcon(icon("trash", "white")); self.trash.setIconSize(QSize(18, 18))
+        self.trash.setFixedSize(36, 36); self.trash.setCursor(Qt.PointingHandCursor)
+        self.trash.setToolTip(t("mark.delete"))
+        self.trash.setStyleSheet("QPushButton { background: #dc2626; border: 2px solid white; border-radius: 18px; }"
+                                 "QPushButton:hover { background: #ef4444; }")
+        self.trash.clicked.connect(self.delete_active); self.trash.hide()
+        self.hint = QLabel(t("mark.hint"), h); self.hint.setWordWrap(True); self.hint.setAlignment(Qt.AlignCenter)
+        self.hint.setStyleSheet("background: rgba(20,24,26,0.82); color: white; border-radius: 10px; padding: 8px 16px;"
+                                "font-size: 10pt;")
+        self.hint.setAttribute(Qt.WA_TransparentForMouseEvents)  # cliques passam para o 3D
+        self.hint.hide()
+        self.btn_auto = QPushButton(t("btn.detect.auto"), h); self.btn_auto.setCursor(Qt.PointingHandCursor)
+        self.btn_auto.setMinimumHeight(40)
+        self.btn_auto.setStyleSheet("QPushButton { background: rgba(20,24,26,0.82); color: #e5e7eb; border: 1px solid "
+                                    "rgba(255,255,255,0.15); border-radius: 10px; padding: 0 16px; }"
+                                    "QPushButton:hover { background: rgba(40,46,50,0.9); }")
+        self.btn_auto.clicked.connect(lambda: view.detect(auto=True)); self.btn_auto.hide()
+        self.btn = QPushButton("  " + t("btn.detect"), h); self.btn.setIcon(icon("target", "white"))
+        self.btn.setCursor(Qt.PointingHandCursor); self.btn.setMinimumHeight(46)
+        self.btn.setStyleSheet("QPushButton { background: qlineargradient(x1:0,y1:0,x2:0,y2:1, stop:0 #22c55e, stop:1 #16a34a);"
+                               " color: white; font-weight: 700; font-size: 11pt; border: none; border-radius: 12px;"
+                               " padding: 0 26px; }"
+                               "QPushButton:hover { background: #22c55e; }"
+                               "QPushButton:disabled { background: rgba(255,255,255,0.10); color: rgba(255,255,255,0.4); }")
+        self.btn.clicked.connect(lambda: view.detect(auto=False)); self.btn.hide()
+        view.plotter.renderer.AddObserver("EndEvent", lambda *_: self.place())
+        h.installEventFilter(view)  # mudou de tamanho: reposiciona
+
+    # ---- estado
+    def start(self):
+        self.clear(); self.on = True
+        for w in (self.hint, self.btn, self.btn_auto):
+            w.show(); w.raise_()
+        self._buttons(); self.place()
+
+    def stop(self):
+        self.clear(); self.on = False
+        for w in (self.hint, self.btn, self.btn_auto, self.trash):
+            w.hide()
+
+    def clear(self):
+        for m in self.marks:
+            m.hide(); m.deleteLater()
+        self.marks = []; self.active = None; self.trash.hide()
+        self._buttons()
+
+    def points(self):
+        return [m.point for m in self.marks]
+
+    def add(self, point):
+        if self.active is not None:  # com a lixeira aberta, o clique fora só a fecha
+            self.deselect(); return
+        m = _Mark(self.host, point, len(self.marks) + 1)
+        m.clicked.connect(self.select)
+        self.marks.append(m); m.show()
+        self.trash.raise_()
+        self._buttons(); self.place()
+
+    def select(self, m):
+        if self.active is m:
+            self.deselect(); return
+        if self.active is not None:
+            self.active.selected = False; self.active.update()
+        self.active = m; m.selected = True; m.update()
+        self.trash.show(); self.trash.raise_(); self.place()
+
+    def deselect(self):
+        if self.active is not None:
+            self.active.selected = False; self.active.update()
+        self.active = None; self.trash.hide()
+
+    def delete_active(self):
+        m = self.active
+        if m is None:
+            return
+        self.active = None; self.trash.hide()
+        self.marks.remove(m); m.hide(); m.deleteLater()
+        for i, k in enumerate(self.marks):
+            k.set_number(i + 1)
+        self._buttons(); self.place()
+
+    def _buttons(self):
+        self.btn.setEnabled(bool(self.marks))
+        self.btn.setText("  " + (t("btn.detect.n", n=len(self.marks)) if self.marks else t("btn.detect")))
+        self.btn.adjustSize(); self.btn_auto.adjustSize()
+
+    # ---- posição na tela
+    def _screen(self, p):
+        ren = self.view.plotter.renderer
+        ren.SetWorldPoint(float(p[0]), float(p[1]), float(p[2]), 1.0); ren.WorldToDisplay()
+        x, y, z = ren.GetDisplayPoint()
+        rw = self.view.plotter.render_window.GetSize()
+        sx = rw[0] / max(1, self.host.width()); sy = rw[1] / max(1, self.host.height())
+        return x / sx, self.host.height() - y / sy, z
+
+    def place(self):
+        if not self.on:
+            return
+        W, H = self.host.width(), self.host.height()
+        for m in self.marks:
+            x, y, z = self._screen(m.point)
+            ax, ay = m.anchor()
+            m.move(int(round(x - ax)), int(round(y - ay)))
+            m.setVisible(0.0 <= z <= 1.0 and -40 < x < W + 40 and -40 < y < H + 40)
+        if self.active is not None:
+            x, y, _ = self._screen(self.active.point)
+            self.trash.move(int(round(x - 18)), int(round(y - 13 - 8 - 36)))
+        self.hint.setMaximumWidth(max(200, W - 40)); self.hint.adjustSize()
+        self.hint.move((W - self.hint.width()) // 2, 14)
+        self.btn.move(W - self.btn.width() - 18, H - self.btn.height() - 18)
+        self.btn_auto.move(self.btn.x() - self.btn_auto.width() - 10, H - self.btn_auto.height() - 21)
+
+
 class ScanbodyView(QWidget):
     """Tela do módulo. `back` volta ao início."""
     back = Signal()
@@ -502,6 +732,7 @@ class ScanbodyView(QWidget):
         iren = self.plotter.iren
         iren.add_observer("LeftButtonPressEvent", self._on_press)
         iren.add_observer("LeftButtonReleaseEvent", self._on_release)
+        self.marking = _MarkLayer(self)
         bar = QHBoxLayout()
         self.status = QLabel(""); self.status.setObjectName("muted")
         bar.addWidget(self.status, 1)
@@ -519,9 +750,14 @@ class ScanbodyView(QWidget):
 
         # painel simples
         pf = QFrame(); pf.setObjectName("panel"); pf.setFixedWidth(330); self.panel = pf
-        pl = QVBoxLayout(pf); pl.setContentsMargins(16, 14, 16, 14); pl.setSpacing(8)
+        pl = QVBoxLayout(pf); pl.setContentsMargins(16, 12, 16, 12); pl.setSpacing(5)
         pl.addWidget(section_title(t("panel.found")))
-        self.lst = QListWidget(); self.lst.setFixedHeight(150); self.lst.currentRowChanged.connect(self.select)
+        # sem altura fixa: a lista ocupa o que sobrar no painel (e no máximo o que os itens precisam)
+        self.lst = QListWidget(); self.lst.setMinimumHeight(38); self.lst.currentRowChanged.connect(self.select)
+        self.lst.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Expanding)
+        self.lst.setVerticalScrollBarPolicy(Qt.ScrollBarAsNeeded)
+        self.lst.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)  # nome comprido termina em "…"
+        self.lst.setTextElideMode(Qt.ElideRight)
         self.lst.setSelectionMode(QListWidget.ExtendedSelection)
         self.lst.itemSelectionChanged.connect(self._update_buttons)
         self.lst.itemSelectionChanged.connect(lambda: self._recolor() if not self._busy else None)
@@ -532,58 +768,63 @@ class ScanbodyView(QWidget):
             QListWidget::item {{ padding: 7px 8px; border-radius: 8px; margin: 2px 0; color: {theme.TEXT}; }}
             QListWidget::item:hover {{ background: rgba(255,255,255,0.06); }}
             QListWidget::item:selected {{ background: rgba(42,165,149,0.28); }}""")
-        pl.addWidget(self.lst)
+        pl.addWidget(self.lst, 10)  # a lista tem prioridade na altura que sobra (até mostrar todos)
+        for sig in (self.lst.model().rowsInserted, self.lst.model().rowsRemoved, self.lst.model().modelReset):
+            sig.connect(lambda *_a: self._fit_list())
         sel_hint = QLabel(t("sel.hint")); sel_hint.setObjectName("muted"); sel_hint.setWordWrap(True)
         sel_hint.setStyleSheet("font-size: 8pt;")
+        sel_hint.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Minimum)  # nunca espremido por cima da lista
+        self.sel_hint = sel_hint
         pl.addWidget(sel_hint)
         row0 = QHBoxLayout()
-        self.btn_add = QPushButton("  " + t("btn.add")); self.btn_add.setCheckable(True); self.btn_add.setMinimumHeight(34)
+        self.btn_add = QPushButton("  " + t("btn.add")); self.btn_add.setCheckable(True); self.btn_add.setMinimumHeight(30)
         self.btn_add.setIcon(icon("plus")); self.btn_add.clicked.connect(self.toggle_add_mode)
-        self.btn_rm = QPushButton(t("btn.remove.sb")); self.btn_rm.setMinimumHeight(34)
+        self.btn_rm = QPushButton(t("btn.remove.sb")); self.btn_rm.setMinimumHeight(30)
         self.btn_rm.clicked.connect(self.remove_selected)
         row0.addWidget(self.btn_add, 1); row0.addWidget(self.btn_rm)
         pl.addLayout(row0)
-        self.lb_info = QLabel(""); self.lb_info.setWordWrap(True); self.lb_info.setTextFormat(Qt.RichText)
+        self.lb_info = _AutoLabel(""); self.lb_info.setWordWrap(True); self.lb_info.setTextFormat(Qt.RichText)
         pl.addWidget(self.lb_info)
-        self.btn_model = QPushButton(t("btn.model")); self.btn_model.setMinimumHeight(32)
+        self.btn_model = QPushButton(t("btn.model")); self.btn_model.setMinimumHeight(30)
         self.btn_model.clicked.connect(self.change_model)
-        self.btn_copy = QPushButton(t("btn.copy")); self.btn_copy.setMinimumHeight(32)
+        self.btn_copy = QPushButton(t("btn.copy")); self.btn_copy.setMinimumHeight(30)
         self.btn_copy.clicked.connect(self.copy_model)
         pl.addWidget(self.btn_model); pl.addWidget(self.btn_copy)
 
-        pl.addSpacing(6)
+        pl.addSpacing(4)
         pl.addWidget(section_title(t("panel.swapto")))
-        self.cb_new = QComboBox(); self.cb_new.setMinimumHeight(34)
+        self.cb_new = QComboBox(); self.cb_new.setMinimumHeight(30)
         self.cb_new.currentIndexChanged.connect(lambda _i: (self._update_buttons(), self._swap_preview()))
         pl.addWidget(self.cb_new)
         self.cb_new.hide()
-        self.btn_pick = QPushButton(""); self.btn_pick.setMinimumHeight(38); self.btn_pick.setCursor(Qt.PointingHandCursor)
+        self.btn_pick = QPushButton(""); self.btn_pick.setMinimumHeight(32); self.btn_pick.setCursor(Qt.PointingHandCursor)
         self.btn_pick.setStyleSheet("text-align: left; padding-left: 12px;")
         self.btn_pick.clicked.connect(self.pick_swap_model)
         pl.addWidget(self.btn_pick)
         self.swap_view = QtInteractor(pf)  # prévia do scanbody escolhido para a troca (gira com o mouse)
         self.swap_view.set_background(theme.VIEW_BOTTOM, top=theme.VIEW_TOP)
-        self.swap_view.interactor.setFixedHeight(140)
-        pl.addWidget(self.swap_view.interactor)
-        self.lb_hint = QLabel(""); self.lb_hint.setObjectName("muted"); self.lb_hint.setWordWrap(True)
+        self.swap_view.interactor.setMinimumHeight(0); self.swap_view.interactor.setMaximumHeight(160)
+        self.swap_view.interactor.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Expanding)
+        pl.addWidget(self.swap_view.interactor, 1)
+        self.lb_hint = _AutoLabel(""); self.lb_hint.setObjectName("muted"); self.lb_hint.setWordWrap(True)
         self.lb_hint.setStyleSheet("font-size: 8.5pt;")
         pl.addWidget(self.lb_hint)
         row = QHBoxLayout()
-        self.btn_swap = QPushButton("  " + t("btn.swap")); self.btn_swap.setObjectName("accent"); self.btn_swap.setMinimumHeight(40)
+        self.btn_swap = QPushButton("  " + t("btn.swap")); self.btn_swap.setObjectName("accent"); self.btn_swap.setMinimumHeight(36)
         self.btn_swap.setIcon(icon("compare", "white")); self.btn_swap.clicked.connect(self.do_swap)
-        self.btn_undo = QPushButton(); self.btn_undo.setToolTip(t("btn.undo")); self.btn_undo.setFixedSize(44, 40)
+        self.btn_undo = QPushButton(); self.btn_undo.setToolTip(t("btn.undo")); self.btn_undo.setFixedSize(42, 36)
         self.btn_undo.setIcon(icon("undo")); self.btn_undo.clicked.connect(self.undo_swap)
         row.addWidget(self.btn_swap, 1); row.addWidget(self.btn_undo)
         pl.addLayout(row)
-        self.lb_check = QLabel(""); self.lb_check.setWordWrap(True); self.lb_check.setTextFormat(Qt.RichText)
+        self.lb_check = _AutoLabel(""); self.lb_check.setWordWrap(True); self.lb_check.setTextFormat(Qt.RichText)
         pl.addWidget(self.lb_check)
 
-        pl.addStretch()
+        pl.addStretch(0)
         self.ck_ghost = QCheckBox(t("ck.ghost")); self.ck_ghost.setChecked(True)
         self.ck_ghost.toggled.connect(lambda _c: self.render_scene())
         self.ck_gum = QCheckBox(t("ck.gum")); self.ck_gum.setChecked(True); self.ck_gum.hide()
         self.ck_gum.toggled.connect(lambda _c: self.render_scene())
-        self.btn_gum = QPushButton(t("btn.gum")); self.btn_gum.setMinimumHeight(32)
+        self.btn_gum = QPushButton(t("btn.gum")); self.btn_gum.setMinimumHeight(30)
         self.btn_gum.clicked.connect(self.load_gum)
         self.gum = None
         self.ck_heat = QCheckBox(t("ck.heat")); self.ck_heat.setChecked(True)
@@ -593,7 +834,7 @@ class ScanbodyView(QWidget):
         pl.addWidget(self.ck_ghost)
         pl.addWidget(self.ck_heat)
         self.btn_export = QPushButton("  " + t("btn.save")); self.btn_export.setObjectName("accent")
-        self.btn_export.setMinimumHeight(44); self.btn_export.setIcon(icon("save", "white"))
+        self.btn_export.setMinimumHeight(38); self.btn_export.setIcon(icon("save", "white"))
         self.btn_export.clicked.connect(self.export)
         pl.addWidget(self.btn_export)
         foot = QHBoxLayout()
@@ -604,11 +845,30 @@ class ScanbodyView(QWidget):
         foot.addWidget(self.lb_lib, 1); foot.addWidget(lib_btn)
         pl.addLayout(foot)
         body.addWidget(pf)
+        pf.installEventFilter(self)
         lay.addLayout(body, 1)
         self._refresh_lib_label()
         self.stack.currentChanged.connect(
-            lambda i: self.panel.setVisible(self.scan is not None and i == PAGE_VIEW))
+            lambda i: self.panel.setVisible(self.scan is not None and i == PAGE_VIEW and not self.marking.on))
         self._update_buttons()
+
+    def _list_metrics(self) -> tuple[int, int]:
+        """Altura de uma linha da lista (com a margem entre itens) e o que a moldura e o respiro somam."""
+        row = max(20, self.lst.sizeHintForRow(0)) if self.lst.count() else 33
+        frame = self.lst.height() - self.lst.viewport().height() if self.lst.isVisible() else 10
+        return row, max(frame, 10) + 2
+
+    def _fit_list(self):
+        """A lista cresce até caber todos os scanbodies (sem barra de rolagem) e não passa disso."""
+        try:
+            n = self.lst.count()
+        except RuntimeError:  # janela já fechada
+            return
+        row, frame = self._list_metrics()
+        full = max(44, n * row + frame)
+        low = max(44, min(n, 2) * row + frame)  # tela baixa: ao menos 2 à vista (o resto rola)
+        self.lst.setMaximumHeight(full)
+        self.lst.setMinimumHeight(low)
 
     # ---------- biblioteca ----------
     def refresh_library(self):
@@ -627,9 +887,18 @@ class ScanbodyView(QWidget):
                 pass
         import threading
         threading.Thread(target=warm, daemon=True).start()
-        n = len(scan_library(self.root))
-        self.lb_lib.setText(t("lib.label", name=self.root.name, n=n) if self.root.is_dir()
-                            else t("lib.missing"))
+        if not root.is_dir():
+            self.lb_lib.setText(t("lib.missing"))
+            return
+
+        def count(progress=None):  # lê a biblioteca fora da tela (leva ~1 s com muitas): a janela não trava
+            return len(scan_library(root))
+
+        def show(n):
+            if self.root == root:
+                self.lb_lib.setText(t("lib.label", name=root.name, n=n))
+
+        start_task(self, count, on_done=show, on_fail=lambda _tb: None)
 
     def choose_root(self):
         d = QFileDialog.getExistingDirectory(self, t("dlg.libfolder"), str(self.root))
@@ -689,6 +958,7 @@ class ScanbodyView(QWidget):
         if self.swaps and QMessageBox.question(self, t("dlg.discard.title"), t("dlg.discard")) != QMessageBox.Yes:
             return
         self._stop_picking()
+        self.marking.stop()
         self.scan = None
         self.scan_path = ""
         self.gum = None
@@ -724,10 +994,50 @@ class ScanbodyView(QWidget):
         self.scan_path = str(path)
         self.swaps.clear(); self.found = []; self.current = -1
         self.lst.clear(); self.lb_info.setText(""); self.lb_check.setText(""); self.cb_new.clear()
+        self.marking.stop()
+        self._marked = None
         self._loading(t("loading.title"), Path(path).name)
         self._update_buttons()
+        # detecção automática direto (a etapa de marcar os scanbodies com cliques, `_loaded`, fica guardada)
         start_task(self, _work, path, str(self.root), on_done=self._done, on_fail=self._fail,
                    on_progress=self._on_progress)
+
+    def _loaded(self, r):
+        """A arcada abriu: aparece no 3D e o usuário marca os scanbodies (clique em cima de cada um)."""
+        self.bar.setValue(100)
+        self._busy = False
+        self.scan, self.entries = r["scan"], r["entries"]
+        self.found = []; self.current = -1
+        self.lst.blockSignals(True); self.lst.clear(); self.lst.blockSignals(False)
+        self.status.setText("")
+        self.stack.setCurrentIndex(PAGE_VIEW)
+        self.render_scene(reset=True)
+        self.marking.start()
+        self._update_buttons()
+
+    def detect(self, auto: bool = False):
+        """Botão Detectar: identifica nos pontos marcados (ou na arcada toda, em "procurar sozinho")."""
+        if self._busy or self.scan is None:
+            return
+        points = None if auto else self.marking.points()
+        if points is not None and not points:
+            return
+        self._marked = points
+        self.marking.stop()
+        self._busy = True
+        self._loading(t("loading.title"), Path(self.scan_path).name)
+        self._update_buttons()
+        start_task(self, _detect_work, self.scan, self.entries, points, on_done=self._done, on_fail=self._detect_fail,
+                   on_progress=self._on_progress)
+
+    def _detect_fail(self, tb):
+        self._busy = False
+        self.stack.setCurrentIndex(PAGE_VIEW)
+        self.marking.start()
+        for p in getattr(self, "_marked", None) or []:
+            self.marking.add(p)
+        self._update_buttons()
+        QMessageBox.critical(self, t("dlg.error"), tb[-2000:])
 
     def _fail(self, tb):
         self._busy = False
@@ -753,7 +1063,11 @@ class ScanbodyView(QWidget):
             self.lb_info.setText(f"<span style='color:{theme.DANGER}'><b>{t('nofound.title')}</b></span><br>"
                                  f"{t('nofound.body', n=len(self.entries))}")
         self.status.setText(t("status.found", n=len(self.found)) if self.found else "")
-        self.render_scene(reset=True)
+        marked = getattr(self, "_marked", None)
+        if marked and len(self.found) < len(marked):
+            self.status.setText(t("mark.missing", n=len(self.found), m=len(marked)))
+        self._marked = None
+        self.render_scene(reset=False)
         self._update_buttons()
         if self.found:
             self.lst.setCurrentRow(0)
@@ -849,19 +1163,65 @@ class ScanbodyView(QWidget):
             f.index = k
         self.swaps = {sw.found.index: sw for sw in self.swaps.values() if any(sw.found is x for x in self.found)}
 
-    def _on_press(self, obj, _ev):
-        self._press_xy = obj.GetEventPosition()
+    def eventFilter(self, obj, ev):
+        from PySide6.QtCore import QEvent
+        if ev.type() == QEvent.Resize and getattr(self, "marking", None) is not None and obj is self.plotter.interactor:
+            self.marking.place()
+        if ev.type() == QEvent.Resize and obj is getattr(self, "panel", None):
+            QTimer.singleShot(0, self._fit_preview)  # depois que o painel distribuiu a altura
+        return super().eventFilter(obj, ev)
+
+    def _fit_preview(self):
+        """Tela baixa: a prévia 3D da troca some quando não sobra espaço para ela (em vez de virar uma faixa)."""
+        try:
+            pv = self.swap_view.interactor
+        except RuntimeError:
+            return
+        # 1) a lista pede todas as linhas (tem prioridade sobre a prévia)
+        n = self.lst.count()
+        row, frame = self._list_metrics()
+        lay = self.panel.layout()
+        if n:
+            self.lst.setMaximumHeight(n * row + frame)
+        lay.activate()
+        # 2) a prévia some se ficou sem espaço, e volta quando a janela crescer
+        if pv.isVisible() and pv.height() < 44:
+            pv.hide()
+            self._pv_room = self.panel.height()
+            lay.activate()
+        elif not pv.isVisible() and self.panel.height() >= getattr(self, "_pv_room", 0) + 50:
+            pv.show()
+            lay.activate()
+        # 3) só linhas inteiras (uma linha cortada parecia o texto de baixo passando por cima da lista)
+        if n:
+            fit = max(2, (self.lst.height() - frame) // row)
+            if fit < n:
+                self.lst.setMaximumHeight(fit * row + frame)
+
+    def _event_xy(self):
+        # o observador recebe o estilo de interação (giro), não o interactor: a posição vem do interactor
+        return tuple(self.plotter.iren.interactor.GetEventPosition())
+
+    def _on_press(self, _obj, _ev):
+        self._press_xy = self._event_xy()
 
     def _on_release(self, obj, _ev):
         p0, self._press_xy = self._press_xy, None
         if p0 is None or self.btn_add.isChecked():
             return
-        x, y = obj.GetEventPosition()
+        x, y = self._event_xy()
         if abs(x - p0[0]) + abs(y - p0[1]) > 4:  # foi um giro, não um clique
             return
         import vtk
         picker = vtk.vtkCellPicker(); picker.SetTolerance(0.0005)
-        if picker.Pick(x, y, 0, self.plotter.renderer):
+        hit = picker.Pick(x, y, 0, self.plotter.renderer)
+        if self.marking.on:
+            if hit:
+                self.marking.add(np.asarray(picker.GetPickPosition(), float))
+            else:
+                self.marking.deselect()
+            return
+        if hit:
             self._clicked_3d(picker.GetPickPosition())
 
     def _clicked_3d(self, pos):
@@ -910,6 +1270,11 @@ class ScanbodyView(QWidget):
         self.status.setText(t("status.found", n=len(self.found)) if self.found else "")
 
     def keyPressEvent(self, e):
+        if self.marking.on and self.marking.active is not None:
+            if e.key() in (Qt.Key_Delete, Qt.Key_Backspace):
+                self.marking.delete_active(); return
+            if e.key() == Qt.Key_Escape:
+                self.marking.deselect(); return
         if e.key() == Qt.Key_Escape and self.btn_add.isChecked():
             self._stop_picking()
             return
@@ -1097,15 +1462,18 @@ class ScanbodyView(QWidget):
             path += ext
         self._busy = True
         self._loading(t("loading.saving"), Path(path).name, busy=True)
-        try:
-            out = apply_swaps(self.scan, list(self.swaps.values()))
-            out.export(path)
-            chk = verify_export(self.scan, list(self.swaps.values()), path)
-        except Exception as exc:  # noqa: BLE001
-            self._busy = False
-            self.stack.setCurrentIndex(PAGE_VIEW)
-            QMessageBox.critical(self, t("save.title"), t("save.fail", e=exc))
-            return
+        # em segundo plano: a tela de espera aparece já no centro (o painel sai) e o anel continua girando
+        start_task(self, _save_work, self.scan, list(self.swaps.values()), path,
+                   on_done=self._saved, on_fail=self._save_fail)
+
+    def _save_fail(self, tb):
+        self._busy = False
+        self.stack.setCurrentIndex(PAGE_VIEW)
+        last = (str(tb).strip().splitlines() or [""])[-1]  # a última linha do erro (sem o rastreio todo)
+        QMessageBox.critical(self, t("save.title"), t("save.fail", e=last))
+
+    def _saved(self, res):
+        path, chk = res["path"], res["check"]
         self._busy = False
         self.stack.setCurrentIndex(PAGE_VIEW)
         self.status.setText(Path(path).name)
@@ -1210,7 +1578,7 @@ class ScanbodyView(QWidget):
         self.btn_swap.setEnabled(bool(can_new) and not self._busy)
         nsel = len(self.lst.selectedItems())
         self.btn_swap.setText("  " + (t("btn.swap.n", n=nsel) if nsel > 1 else t("btn.swap.again") if done else t("btn.swap")))
-        self.panel.setVisible(self.scan is not None and self.stack.currentIndex() == PAGE_VIEW)
+        self.panel.setVisible(self.scan is not None and self.stack.currentIndex() == PAGE_VIEW and not self.marking.on)
         self.btn_undo.setVisible(done)
         self.cb_new.setEnabled(has and not self._busy)
         self.btn_add.setEnabled(self.scan is not None and not self._busy)
@@ -1218,7 +1586,7 @@ class ScanbodyView(QWidget):
         self.btn_model.setEnabled(has and not self._busy and bool(self.entries))
         self.btn_copy.setEnabled(has and not self._busy and len(self.found) > 1)
         self.btn_export.setEnabled(bool(self.swaps) and not self._busy)
-        self.legend.setVisible(self.scan is not None and self.ck_heat.isChecked())
+        self.legend.setVisible(self.scan is not None and self.ck_heat.isChecked() and not self.marking.on)
         self.btn_new.setVisible(self.scan is not None and not self._busy)
 
     def shutdown(self):

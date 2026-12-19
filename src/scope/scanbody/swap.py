@@ -11,7 +11,7 @@ from scipy.spatial import cKDTree
 from scipy.spatial.transform import Rotation
 
 from .detect import Found
-from .library import ScanbodyEntry
+from .library import MAX_RADIUS, ScanbodyEntry
 
 
 def platform_frame(entry: ScanbodyEntry) -> np.ndarray:
@@ -47,9 +47,14 @@ def removal_mask(scan: trimesh.Trimesh, entry: ScanbodyEntry, matrix: np.ndarray
         d = tree.query(v[idx])[0]
         near[idx] = d < tol
         # dentro do volume do scanbody (paredes internas, ruído do scanner dentro do furo): também sai
-        rr = np.linalg.norm(loc[idx, :2], axis=1)
-        inside = (rr < entry.radius - 0.05) & (loc[idx, 2] > entry.platform_z + 0.3)
-        near[idx] |= inside
+        if entry.radius > MAX_RADIUS:
+            # barra larga (ex.: Axisbody): o cilindro do raio pegaria a gengiva em volta; vale o volume da peça
+            if entry.mesh.is_watertight:
+                near[idx] |= entry.mesh.contains(loc[idx])
+        else:
+            rr = np.linalg.norm(loc[idx, :2], axis=1)
+            inside = (rr < entry.radius - 0.05) & (loc[idx, 2] > entry.platform_z + 0.3)
+            near[idx] |= inside
     drop = near[scan.faces].any(1) & (near[scan.faces].sum(1) >= 2)
     return _sweep_fragments(scan, drop, loc, entry, r + 1.5)
 
