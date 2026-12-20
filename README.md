@@ -23,7 +23,7 @@
 
 ## About
 
-Scope is software that brings together, in one place, auxiliary tools for dental labs and clinics. The goal is to gather the tools that make daily CAD work easier, so you don't have to jump between different programs. The first tool is ready: the scanbody swap. New tools will be added over time and arrive through updates.
+Scope is software that brings together, in one place, auxiliary tools for dental labs and clinics. The goal is to gather the tools that make daily CAD work easier, so you don't have to jump between different programs. Scope works as a hub: it installs empty and, from the home screen, you download only the tools you want. Each tool brings what it needs, and what two tools share is downloaded once.
 
 ## 🧰 Tools
 
@@ -48,9 +48,18 @@ Drop in an intraoral scan and Scope finds every scanbody on the arch, identifies
 4. Review the detected scanbodies, fix any marked “check this one”.
 5. Pick the new scanbody and save the arch.
 
+### 🦷 Occlusal Adjustment &nbsp;<sub>✅ Available now</sub>
+
+Open the upper and lower scans and Scope seats the lower arch in occlusion with the upper, showing where the teeth touch.
+
+* **Contacts in color**: blue far, green close, yellow touching, red penetrating
+* **Scanbodies left out**: scanbodies are found by their shape and do not hold the bite open
+* **Before and after**: compare the starting position with the fitted bite, and hold a button to see the original
+* **PDF report and export**: a one page report in your language and both arches saved in the new position
+
 ### 🧭 Coming next
 
-More tools are on the way and will arrive through the automatic updater: occlusal analysis, contact maps and other everyday CAD helpers.
+More tools are on the way and will arrive as modules on the home screen: contact maps and other everyday CAD helpers.
 
 ## 🚧 Status
 
@@ -74,7 +83,7 @@ More tools are on the way and will arrive through the automatic updater: occlusa
 
 ## Sobre
 
-O Scope é um software que reúne, num só lugar, ferramentas auxiliares para laboratórios e clínicas odontológicas. A ideia é juntar as ferramentas que facilitam o trabalho de CAD do dia a dia, para que você não precise ficar pulando entre vários programas. A primeira ferramenta já está pronta: a troca de scanbody. Novas ferramentas serão implementadas aos poucos e chegam pelas atualizações.
+O Scope é um software que reúne, num só lugar, ferramentas auxiliares para laboratórios e clínicas odontológicas. A ideia é juntar as ferramentas que facilitam o trabalho de CAD do dia a dia, para que você não precise ficar pulando entre vários programas. O Scope funciona como um hub: instala vazio e, na tela inicial, você baixa só as ferramentas que quiser. Cada ferramenta traz o que precisa, e o que duas ferramentas usam em comum é baixado uma vez só.
 
 ## 🧰 Ferramentas
 
@@ -99,9 +108,18 @@ Arraste um escaneamento intraoral e o Scope encontra todos os scanbodies da arca
 4. Revise os scanbodies detectados, corrija os marcados com “confira este”.
 5. Escolha o novo scanbody e salve a arcada.
 
+### 🦷 Ajuste oclusal &nbsp;<sub>✅ Disponível agora</sub>
+
+Abra os escaneamentos superior e inferior e o Scope encaixa a inferior em oclusão com a superior, mostrando onde os dentes se tocam.
+
+* **Contatos em cores**: azul longe, verde perto, amarelo encostando, vermelho penetrando
+* **Scanbodies fora do cálculo**: os scanbodies são reconhecidos pela forma e não deixam a mordida aberta
+* **Antes e depois**: compare a posição inicial com o encaixe, e segure um botão para ver o original
+* **Relatório em PDF e exportação**: relatório de uma página no seu idioma e as duas arcadas salvas na nova posição
+
 ### 🧭 Em breve
 
-Mais ferramentas estão a caminho e vão chegar pela atualização automática: análise oclusal, mapas de contato e outros auxiliares de CAD do dia a dia.
+Mais ferramentas estão a caminho e vão aparecer como módulos na tela inicial: mapas de contato e outros auxiliares de CAD do dia a dia.
 
 ## 🚧 Situação
 
@@ -125,7 +143,7 @@ Mais ferramentas estão a caminho e vão chegar pela atualização automática: 
 
 ## Sobre
 
-O Scope é um software que reúne, num só lugar, ferramentas auxiliares para laboratórios e clínicas de medicina dentária. A ideia é juntar as ferramentas que facilitam o trabalho de CAD do dia a dia, para que não precise de andar a saltar entre vários programas. A primeira ferramenta já está pronta: a substituição de scanbody. Novas ferramentas serão implementadas aos poucos e chegam pelas atualizações.
+O Scope é um software que reúne, num só lugar, ferramentas auxiliares para laboratórios e clínicas de medicina dentária. A ideia é juntar as ferramentas que facilitam o trabalho de CAD do dia a dia, para que não precise de andar a saltar entre vários programas. O Scope funciona como um hub: instala vazio e, no ecrã inicial, transfere apenas as ferramentas que quiser. Cada ferramenta traz o que precisa, e o que duas ferramentas partilham é transferido uma única vez.
 
 ## 🧰 Ferramentas
 
@@ -150,9 +168,18 @@ Arraste uma digitalização intraoral e o Scope encontra todos os scanbodies da 
 4. Reveja os scanbodies detetados, corrija os marcados com “verifique este”.
 5. Escolha o novo scanbody e guarde a arcada.
 
+### 🦷 Ajuste oclusal &nbsp;<sub>✅ Disponível agora</sub>
+
+Abra as digitalizações superior e inferior e o Scope encaixa a inferior em oclusão com a superior, mostrando onde os dentes se tocam.
+
+* **Contactos a cores**: azul longe, verde perto, amarelo a tocar, vermelho a penetrar
+* **Scanbodies fora do cálculo**: os scanbodies são reconhecidos pela forma e não deixam a mordida aberta
+* **Antes e depois**: compare a posição inicial com o encaixe, e mantenha um botão premido para ver o original
+* **Relatório em PDF e exportação**: relatório de uma página no seu idioma e as duas arcadas guardadas na nova posição
+
 ### 🧭 Brevemente
 
-Há mais ferramentas a caminho, que chegarão pela atualização automática: análise oclusal, mapas de contacto e outros auxiliares de CAD.
+Há mais ferramentas a caminho, que vão aparecer como módulos no ecrã inicial: mapas de contacto e outros auxiliares de CAD.
 
 ## 🚧 Estado
 
@@ -176,7 +203,7 @@ Há mais ferramentas a caminho, que chegarão pela atualização automática: an
 
 ## Acerca de
 
-Scope es un software que reúne, en un solo lugar, herramientas auxiliares para laboratorios y clínicas dentales. La idea es juntar las herramientas que facilitan el trabajo diario de CAD, para no tener que saltar entre varios programas. La primera herramienta ya está lista: el cambio de scanbody. Se irán sumando nuevas herramientas, que llegan con las actualizaciones.
+Scope es un software que reúne, en un solo lugar, herramientas auxiliares para laboratorios y clínicas dentales. La idea es juntar las herramientas que facilitan el trabajo diario de CAD, para no tener que saltar entre varios programas. Scope funciona como un hub: se instala vacío y, en la pantalla de inicio, usted descarga solo las herramientas que quiera. Cada herramienta trae lo que necesita, y lo que dos herramientas comparten se descarga una sola vez.
 
 ## 🧰 Herramientas
 
@@ -201,9 +228,18 @@ Arrastre un escaneo intraoral y Scope encuentra todos los scanbodies de la arcad
 4. Revise los scanbodies detectados y corrija los marcados con «revise este».
 5. Elija el nuevo scanbody y guarde la arcada.
 
+### 🦷 Ajuste oclusal &nbsp;<sub>✅ Disponible ahora</sub>
+
+Abra los escaneos superior e inferior y Scope encaja la inferior en oclusión con la superior, mostrando dónde se tocan los dientes.
+
+* **Contactos en colores**: azul lejos, verde cerca, amarillo tocando, rojo penetrando
+* **Scanbodies fuera del cálculo**: los scanbodies se reconocen por su forma y no dejan la mordida abierta
+* **Antes y después**: compare la posición inicial con el encaje, y mantenga un botón pulsado para ver el original
+* **Informe en PDF y exportación**: informe de una página en su idioma y las dos arcadas guardadas en la nueva posición
+
 ### 🧭 Próximamente
 
-Hay más herramientas en camino, que llegarán con la actualización automática: análisis oclusal, mapas de contacto y otras ayudas para el CAD diario.
+Hay más herramientas en camino, que aparecerán como módulos en la pantalla de inicio: mapas de contacto y otras ayudas para el CAD diario.
 
 ## 🚧 Estado
 
@@ -227,7 +263,7 @@ Hay más herramientas en camino, que llegarán con la actualización automática
 
 ## À propos
 
-Scope est un logiciel qui réunit, en un seul endroit, des outils d'aide pour les laboratoires et les cabinets dentaires. L'idée est de rassembler les outils qui facilitent le travail de CAO au quotidien, pour ne plus jongler entre plusieurs programmes. Le premier outil est prêt : le remplacement de scanbody. De nouveaux outils seront ajoutés au fil du temps et arriveront avec les mises à jour.
+Scope est un logiciel qui réunit, en un seul endroit, des outils d'aide pour les laboratoires et les cabinets dentaires. L'idée est de rassembler les outils qui facilitent le travail de CAO au quotidien, pour ne plus jongler entre plusieurs programmes. Scope fonctionne comme un hub : il s'installe vide et, depuis l'écran d'accueil, vous téléchargez seulement les outils que vous voulez. Chaque outil apporte ce dont il a besoin, et ce que deux outils partagent n'est téléchargé qu'une fois.
 
 ## 🧰 Outils
 
@@ -252,9 +288,18 @@ Déposez une empreinte intra orale : Scope trouve tous les scanbodies de l'arcad
 4. Vérifiez les scanbodies détectés, corrigez ceux marqués « à vérifier ».
 5. Choisissez le nouveau scanbody et enregistrez l'arcade.
 
+### 🦷 Ajustement occlusal &nbsp;<sub>✅ Disponible</sub>
+
+Ouvrez les empreintes supérieure et inférieure : Scope place l'arcade inférieure en occlusion avec la supérieure et montre où les dents se touchent.
+
+* **Contacts en couleur**: bleu loin, vert proche, jaune en contact, rouge en pénétration
+* **Scanbodies écartés du calcul**: les scanbodies sont reconnus à leur forme et ne gardent pas l'occlusion ouverte
+* **Avant et après**: comparez la position de départ avec l'occlusion trouvée, et maintenez un bouton pour revoir l'original
+* **Rapport PDF et export**: un rapport d'une page dans votre langue et les deux arcades enregistrées dans la nouvelle position
+
 ### 🧭 Bientôt
 
-D'autres outils arrivent via la mise à jour automatique : analyse occlusale, cartes de contact et autres aides pour la CAO au quotidien.
+D'autres outils arrivent sous forme de modules sur l'écran d'accueil : cartes de contact et autres aides pour la CAO au quotidien.
 
 ## 🚧 État
 
@@ -278,7 +323,7 @@ D'autres outils arrivent via la mise à jour automatique : analyse occlusale, ca
 
 ## Über Scope
 
-Scope ist eine Software, die Hilfswerkzeuge für Dentallabore und Zahnarztpraxen an einem Ort vereint. Die Idee ist, die Werkzeuge zu bündeln, die die tägliche CAD Arbeit erleichtern, damit man nicht zwischen vielen Programmen wechseln muss. Das erste Werkzeug ist fertig: der Scanbody Tausch. Neue Werkzeuge kommen nach und nach per Update dazu.
+Scope ist eine Software, die Hilfswerkzeuge für Dentallabore und Zahnarztpraxen an einem Ort vereint. Die Idee ist, die Werkzeuge zu bündeln, die die tägliche CAD Arbeit erleichtern, damit man nicht zwischen vielen Programmen wechseln muss. Scope funktioniert als Hub: Es wird leer installiert, und auf dem Startbildschirm laden Sie nur die Werkzeuge herunter, die Sie brauchen. Jedes Werkzeug bringt mit, was es benötigt, und was zwei Werkzeuge gemeinsam nutzen, wird nur einmal geladen.
 
 ## 🧰 Werkzeuge
 
@@ -303,9 +348,18 @@ Ziehen Sie einen Intraoralscan hinein: Scope findet alle Scanbodies im Kiefer, e
 4. Prüfen Sie die erkannten Scanbodies, korrigieren Sie die mit „bitte prüfen“ markierten.
 5. Wählen Sie den neuen Scanbody und speichern Sie den Kiefer.
 
+### 🦷 Okklusionsanpassung &nbsp;<sub>✅ Jetzt verfügbar</sub>
+
+Öffnen Sie den Oberkieferscan und den Unterkieferscan, und Scope setzt den Unterkiefer in Okklusion zum Oberkiefer und zeigt, wo sich die Zähne berühren.
+
+* **Kontakte in Farbe**: blau entfernt, grün nah, gelb berührend, rot eindringend
+* **Scanbodies ausgeklammert**: Scanbodies werden an ihrer Form erkannt und halten den Biss nicht offen
+* **Vorher und nachher**: vergleichen Sie die Ausgangslage mit dem Biss, und halten Sie eine Taste gedrückt, um das Original zu sehen
+* **PDF Bericht und Export**: ein einseitiger Bericht in Ihrer Sprache und beide Kiefer in der neuen Lage gespeichert
+
 ### 🧭 Demnächst
 
-Weitere Werkzeuge folgen über das automatische Update: Okklusionsanalyse, Kontaktkarten und andere Helfer für den CAD Alltag.
+Weitere Werkzeuge folgen als Module auf dem Startbildschirm: Kontaktkarten und andere Helfer für den CAD Alltag.
 
 ## 🚧 Status
 
@@ -329,7 +383,7 @@ Weitere Werkzeuge folgen über das automatische Update: Okklusionsanalyse, Konta
 
 ## Informazioni
 
-Scope è un software che riunisce, in un unico posto, strumenti di supporto per laboratori e studi dentistici. L'idea è raccogliere gli strumenti che semplificano il lavoro CAD quotidiano, senza dover passare da un programma all'altro. Il primo strumento è pronto: la sostituzione dello scanbody. Nuovi strumenti verranno aggiunti nel tempo e arriveranno con gli aggiornamenti.
+Scope è un software che riunisce, in un unico posto, strumenti di supporto per laboratori e studi dentistici. L'idea è raccogliere gli strumenti che semplificano il lavoro CAD quotidiano, senza dover passare da un programma all'altro. Scope funziona come un hub: si installa vuoto e, dalla schermata iniziale, scarichi solo gli strumenti che vuoi. Ogni strumento porta ciò che gli serve, e ciò che due strumenti condividono viene scaricato una sola volta.
 
 ## 🧰 Strumenti
 
@@ -354,9 +408,18 @@ Trascina una scansione intraorale: Scope trova tutti gli scanbody dell'arcata, r
 4. Controlla gli scanbody rilevati e correggi quelli segnati «da verificare».
 5. Scegli il nuovo scanbody e salva l'arcata.
 
+### 🦷 Regolazione occlusale &nbsp;<sub>✅ Disponibile ora</sub>
+
+Apri le scansioni superiore e inferiore e Scope porta l'arcata inferiore in occlusione con la superiore, mostrando dove si toccano i denti.
+
+* **Contatti a colori**: blu lontano, verde vicino, giallo a contatto, rosso in penetrazione
+* **Scanbody esclusi dal calcolo**: gli scanbody vengono riconosciuti dalla forma e non tengono aperto il morso
+* **Prima e dopo**: confronta la posizione iniziale con il morso trovato, e tieni premuto un pulsante per vedere l'originale
+* **Report PDF ed esportazione**: un report di una pagina nella tua lingua e le due arcate salvate nella nuova posizione
+
 ### 🧭 In arrivo
 
-Altri strumenti arriveranno con l'aggiornamento automatico: analisi occlusale, mappe di contatto e altri aiuti per il CAD quotidiano.
+Altri strumenti arriveranno come moduli nella schermata iniziale: mappe di contatto e altri aiuti per il CAD quotidiano.
 
 ## 🚧 Stato
 
@@ -380,7 +443,7 @@ Altri strumenti arriveranno con l'aggiornamento automatico: analisi occlusale, m
 
 ## О проекте
 
-Scope это программа, которая объединяет в одном месте вспомогательные инструменты для зуботехнических лабораторий и клиник. Идея в том, чтобы собрать инструменты, облегчающие ежедневную работу в CAD, и не переключаться между разными программами. Первый инструмент уже готов: замена сканбоди. Новые инструменты будут добавляться постепенно и приходить с обновлениями.
+Scope это программа, которая объединяет в одном месте вспомогательные инструменты для зуботехнических лабораторий и клиник. Идея в том, чтобы собрать инструменты, облегчающие ежедневную работу в CAD, и не переключаться между разными программами. Scope работает как хаб: он устанавливается пустым, а на начальном экране вы скачиваете только нужные инструменты. Каждый инструмент приносит всё необходимое, а общие для двух инструментов библиотеки скачиваются один раз.
 
 ## 🧰 Инструменты
 
@@ -405,9 +468,18 @@ Scope это программа, которая объединяет в одно
 4. Проверьте найденные сканбоди и исправьте отмеченные «проверьте».
 5. Выберите новый сканбоди и сохраните дугу.
 
+### 🦷 Окклюзионная коррекция &nbsp;<sub>✅ Уже доступно</sub>
+
+Откройте сканы верхней и нижней челюсти, и Scope поставит нижнюю в окклюзию с верхней, показав, где соприкасаются зубы.
+
+* **Контакты в цвете**: синий далеко, зелёный близко, жёлтый касание, красный проникновение
+* **Сканбоди не мешают**: сканбоди распознаются по форме и не оставляют прикус открытым
+* **До и после**: сравните исходное положение с прикусом и удерживайте кнопку, чтобы увидеть оригинал
+* **Отчёт PDF и экспорт**: одностраничный отчёт на вашем языке и обе челюсти, сохранённые в новом положении
+
 ### 🧭 Скоро
 
-Новые инструменты придут через автоматическое обновление: анализ окклюзии, карты контактов и другие помощники для работы в CAD.
+Новые инструменты появятся как модули на начальном экране: карты контактов и другие помощники для работы в CAD.
 
 ## 🚧 Статус
 
@@ -431,7 +503,7 @@ Scope это программа, которая объединяет в одно
 
 ## Про проєкт
 
-Scope це програма, яка об'єднує в одному місці допоміжні інструменти для зуботехнічних лабораторій і клінік. Ідея в тому, щоб зібрати інструменти, що полегшують щоденну роботу в CAD, і не перемикатися між різними програмами. Перший інструмент уже готовий: заміна сканбоді. Нові інструменти додаватимуться поступово й надходитимуть з оновленнями.
+Scope це програма, яка об'єднує в одному місці допоміжні інструменти для зуботехнічних лабораторій і клінік. Ідея в тому, щоб зібрати інструменти, що полегшують щоденну роботу в CAD, і не перемикатися між різними програмами. Scope працює як хаб: він встановлюється порожнім, а на початковому екрані ви завантажуєте лише потрібні інструменти. Кожен інструмент приносить усе необхідне, а спільні для двох інструментів бібліотеки завантажуються один раз.
 
 ## 🧰 Інструменти
 
@@ -456,9 +528,18 @@ Scope це програма, яка об'єднує в одному місці �
 4. Перевірте знайдені сканбоді та виправте позначені «перевірте».
 5. Виберіть новий сканбоді та збережіть дугу.
 
+### 🦷 Оклюзійна корекція &nbsp;<sub>✅ Уже доступно</sub>
+
+Відкрийте скани верхньої та нижньої щелепи, і Scope поставить нижню в оклюзію з верхньою, показавши, де торкаються зуби.
+
+* **Контакти в кольорі**: синій далеко, зелений близько, жовтий дотик, червоний проникнення
+* **Сканбоді не заважають**: сканбоді розпізнаються за формою й не залишають прикус відкритим
+* **До і після**: порівняйте початкове положення з прикусом і утримуйте кнопку, щоб побачити оригінал
+* **Звіт PDF та експорт**: односторінковий звіт вашою мовою та обидві щелепи, збережені в новому положенні
+
 ### 🧭 Незабаром
 
-Нові інструменти надійдуть через автоматичне оновлення: аналіз оклюзії, карти контактів та інші помічники для роботи в CAD.
+Нові інструменти з'являться як модулі на початковому екрані: карти контактів та інші помічники для роботи в CAD.
 
 ## 🚧 Статус
 
@@ -482,7 +563,7 @@ Scope це програма, яка об'єднує в одному місці �
 
 ## 简介
 
-Scope 是一款将技工室和诊所所需的辅助工具集中在一处的软件。目标是把让日常 CAD 工作更轻松的工具整合起来，不必在多个程序之间来回切换。第一个工具已经就绪：扫描杆更换。新工具会陆续加入，并通过更新提供。
+Scope 是一款将技工室和诊所所需的辅助工具集中在一处的软件。目标是把让日常 CAD 工作更轻松的工具整合起来，不必在多个程序之间来回切换。Scope 是一个中心程序：安装时不含任何工具，您在主页上只下载需要的工具。每个工具自带所需的组件，多个工具共用的部分只下载一次。
 
 ## 🧰 工具
 
@@ -507,9 +588,18 @@ Scope 是一款将技工室和诊所所需的辅助工具集中在一处的软�
 4. 检查识别出的扫描杆，修正标记为“请检查”的项目。
 5. 选择新的扫描杆并保存牙弓。
 
+### 🦷 咬合调整 &nbsp;<sub>✅ 现已推出</sub>
+
+打开上颌和下颌扫描，Scope 会将下颌与上颌对齐到咬合位置，并显示牙齿的接触部位。
+
+* **彩色接触**: 蓝色相距较远，绿色接近，黄色接触，红色穿透
+* **排除扫描杆**: 按形状识别扫描杆，不会让咬合保持张开
+* **前后对比**: 将初始位置与对齐结果对比，按住按钮即可查看原始位置
+* **PDF 报告与导出**: 以您的语言生成一页报告，并将两个牙弓保存在新位置
+
 ### 🧭 即将推出
 
-更多工具即将通过自动更新提供：咬合分析、接触图以及其他日常 CAD 辅助工具。
+更多工具将以模块形式出现在主页上：接触图以及其他日常 CAD 辅助工具。
 
 ## 🚧 状态
 
@@ -533,7 +623,7 @@ Scope 是一款将技工室和诊所所需的辅助工具集中在一处的软�
 
 ## 概要
 
-Scope は、歯科技工所とクリニックのための補助ツールをひとつにまとめたソフトウェアです。日々の CAD 作業を楽にするツールを集め、複数のプログラムを行き来しなくて済むようにすることが目的です。最初のツール、スキャンボディの交換はすでに使えます。新しいツールは順次追加され、アップデートで届きます。
+Scope は、歯科技工所とクリニックのための補助ツールをひとつにまとめたソフトウェアです。日々の CAD 作業を楽にするツールを集め、複数のプログラムを行き来しなくて済むようにすることが目的です。Scope はハブとして動作します。空の状態でインストールされ、ホーム画面から必要なツールだけをダウンロードできます。各ツールは必要なものを一緒に持ってきて、複数のツールで共通のものは一度だけダウンロードされます。
 
 ## 🧰 ツール
 
@@ -558,9 +648,18 @@ Scope は、歯科技工所とクリニックのための補助ツールをひ�
 4. 検出されたスキャンボディを確認し、「要確認」の付いたものを修正します。
 5. 新しいスキャンボディを選び、歯列を保存します。
 
+### 🦷 咬合調整 &nbsp;<sub>✅ 利用可能</sub>
+
+上顎と下顎のスキャンを開くと、Scope が下顎を上顎と咬合位に合わせ、歯が接触する場所を表示します。
+
+* **カラーで接触表示**: 青は離れている、緑は近い、黄は接触、赤は食い込み
+* **スキャンボディを除外**: スキャンボディを形状で認識し、咬合が開いたままになりません
+* **前後の比較**: 開始位置と合わせた咬合を比較し、ボタンを押している間は元の位置を表示します
+* **PDF レポートと書き出し**: お使いの言語で 1 ページのレポートを作成し、両方の歯列を新しい位置で保存します
+
 ### 🧭 今後の予定
 
-咬合分析、コンタクトマップなど、新しいツールが自動アップデートで追加される予定です。
+コンタクトマップなど、新しいツールがモジュールとしてホーム画面に追加される予定です。
 
 ## 🚧 ステータス
 
@@ -584,7 +683,7 @@ Scope は、歯科技工所とクリニックのための補助ツールをひ�
 
 ## 소개
 
-Scope는 치과 기공소와 치과를 위한 보조 도구를 한곳에 모은 소프트웨어입니다. 일상적인 CAD 작업을 쉽게 해 주는 도구를 모아, 여러 프로그램을 오가지 않아도 되도록 하는 것이 목표입니다. 첫 번째 도구인 스캔바디 교체가 준비되었습니다. 새 도구는 차례로 추가되어 업데이트로 제공됩니다.
+Scope는 치과 기공소와 치과를 위한 보조 도구를 한곳에 모은 소프트웨어입니다. 일상적인 CAD 작업을 쉽게 해 주는 도구를 모아, 여러 프로그램을 오가지 않아도 되도록 하는 것이 목표입니다. Scope는 허브로 작동합니다. 비어 있는 상태로 설치되며, 홈 화면에서 원하는 도구만 다운로드합니다. 각 도구는 필요한 것을 함께 가져오고, 여러 도구가 함께 쓰는 것은 한 번만 다운로드됩니다.
 
 ## 🧰 도구
 
@@ -609,9 +708,18 @@ Scope는 치과 기공소와 치과를 위한 보조 도구를 한곳에 모은 
 4. 검출된 스캔바디를 검토하고 “확인 필요”로 표시된 것을 수정합니다.
 5. 새 스캔바디를 선택하고 악궁을 저장합니다.
 
+### 🦷 교합 조정 &nbsp;<sub>✅ 지금 사용 가능</sub>
+
+상악과 하악 스캔을 열면 Scope가 하악을 상악과 교합 위치로 맞추고 치아가 닿는 곳을 보여 줍니다.
+
+* **색으로 보는 접촉**: 파랑은 멀리, 초록은 가까이, 노랑은 접촉, 빨강은 침투
+* **스캔바디 제외**: 스캔바디를 형태로 인식하여 교합이 벌어진 채로 남지 않습니다
+* **전후 비교**: 시작 위치와 맞춘 교합을 비교하고, 버튼을 누르고 있으면 원래 위치를 봅니다
+* **PDF 보고서와 내보내기**: 사용자 언어로 된 한 페이지 보고서와 새 위치로 저장된 두 악궁
+
 ### 🧭 예정
 
-교합 분석, 접촉 맵 등 더 많은 도구가 자동 업데이트로 추가될 예정입니다.
+접촉 맵 등 더 많은 도구가 홈 화면의 모듈로 추가될 예정입니다.
 
 ## 🚧 상태
 
@@ -630,13 +738,15 @@ Scope는 치과 기공소와 치과를 위한 보조 도구를 한곳에 모은 
 <summary><b>🛠 Source code / build</b></summary>
 <br>
 
-This repository holds the source code of the scanbody swap tool.
+This repository holds the source code of the Scope hub and of its modules (scanbody swap and occlusal adjustment).
 
 ```
 python -m venv .venv
 .venv\Scripts\pip install -e .[dev]
 .venv\Scripts\scope-scanbody
 ```
+
+Module packages and the shared libraries: `python tools/build_module.py libs|scanbody|bite --out build/modules`
 
 Installer (needs Inno Setup 6): `powershell -ExecutionPolicy Bypass -File packaging\installer\build.ps1`
 

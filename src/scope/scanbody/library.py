@@ -25,6 +25,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import sys
 import re
 import unicodedata
 from dataclasses import dataclass, field
@@ -656,7 +657,10 @@ def default_root() -> Path:
     if env:
         return Path(env)
     base = Path(__file__).resolve().parents[3]
-    for name in ("library", "bibliotecas/scanbodies"):  # a pasta `library` (bibliotecas do exocad) vem primeiro
-        if (base / name).is_dir() and any((base / name).iterdir()):
-            return base / name
+    # só rodando pelo projeto (src/scope): instalado, o módulo fica na pasta de módulos, que a atualização troca;
+    # as bibliotecas do usuário ficam em Documentos e não se perdem ao atualizar o Scope nem o módulo
+    if (base / "src" / "scope").is_dir() and not getattr(sys, "frozen", False):
+        for name in ("library", "bibliotecas/scanbodies"):  # a pasta `library` (bibliotecas do exocad) vem primeiro
+            if (base / name).is_dir() and any((base / name).iterdir()):
+                return base / name
     return Path.home() / "Documents" / "Scope Bibliotecas" / "Scanbodies"

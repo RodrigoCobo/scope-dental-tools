@@ -1,49 +1,103 @@
-"""Scope Scanbody: o programa só com o módulo de troca de scanbody (início, troca e bibliotecas) e idiomas."""
+"""Scope: o hub. Só o início, os idiomas, a atualização e a página de módulos; cada ferramenta (troca de scanbody e
+bibliotecas, encaixe da mordida...) é um módulo baixado à parte (ver `scope.modules`)."""
 
 from __future__ import annotations
 
 import sys
 
-from PySide6.QtCore import QObject, QSettings, QSize, Qt, QTimer, QUrl, Signal
+from PySide6.QtCore import QEvent, QObject, QSettings, QSize, Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import (
-    QApplication, QHBoxLayout, QLabel, QMainWindow, QMenu, QMessageBox, QPushButton, QStackedWidget, QVBoxLayout,
-    QWidget,
+    QApplication, QFrame, QGridLayout, QHBoxLayout, QLabel, QMainWindow, QMenu, QMessageBox, QPushButton,
+    QSizePolicy, QStackedWidget, QVBoxLayout, QWidget,
 )
 
-from .. import i18n
+from .. import i18n, modules
 from ..i18n import LANGUAGES, t
 from . import theme
 from .flags import flag_icon
 from .icons import icon, logo_pixmap, pixmap
 
-HOME, SWAP, LIBS = range(3)
+HOME = 0
+FIRST = 1  # a partir daqui, uma página por tela de cada módulo instalado (ver `modules`)
 LINKEDIN = "https://www.linkedin.com/in/rodrigo-pereira-cobo-ba6123266/"
 GITHUB = "https://github.com/RodrigoCobo"
 
 
-class _Tile(QPushButton):
-    def __init__(self, icon_name, title, text):
+def _tile_pixmap(name: str, size: int = 36, color=None):
+    """Ícone do cartão: duotone se houver, senão o comum; um módulo com ícone desconhecido fica com o cubo."""
+    color = color or theme.ACCENT_HOVER
+    for n, style in ((name, "duotone"), (name, "regular"), ("cube", "duotone")):
+        try:
+            return pixmap(n, size, color, style=style)
+        except (KeyError, OSError):
+            continue
+    return pixmap("cube", size, color, style="duotone")
+
+
+class _Tile(QFrame):
+    """Cartão de uma ferramenta no início. Instalada: o cartão todo abre a tela. Não instalada: fica apagada, com
+    o botão de baixar. `action`: botão pequeno no canto (baixar, atualizar); `menu`: ações extras (remover)."""
+    clicked = Signal()
+
+    def __init__(self, icon_name, title, text, enabled=True):
         super().__init__()
-        self.setCursor(Qt.PointingHandCursor)
-        self.setMinimumHeight(150)
-        self.setStyleSheet(f"""
-            QPushButton {{ {theme.GLASS} text-align: left; padding: 0; }}
-            QPushButton:hover {{ background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 rgba(255,255,255,0.12),
-                stop:1 rgba(255,255,255,0.05)); border-color: rgba(54,187,169,0.55); }}""")
-        lay = QHBoxLayout(self); lay.setContentsMargins(22, 18, 22, 18); lay.setSpacing(18)
-        box = QLabel(); box.setFixedSize(64, 64); box.setAlignment(Qt.AlignCenter)
-        box.setPixmap(pixmap(icon_name, 36, theme.ACCENT_HOVER, style="duotone"))
-        box.setStyleSheet("background: rgba(42,165,149,0.14); border: 1px solid rgba(54,187,169,0.35); border-radius: 14px;")
-        lay.addWidget(box, 0, Qt.AlignTop)
-        col = QVBoxLayout(); col.setSpacing(4)
-        ttl = QLabel(title); ttl.setStyleSheet(f"font-family: {theme.FONT_DISPLAY}; font-size: 16pt; font-weight: 700; background: transparent;")
-        d = QLabel(text); d.setWordWrap(True); d.setStyleSheet(f"color: {theme.MUTED}; font-size: 10.5pt; background: transparent;")
-        col.addWidget(ttl); col.addWidget(d); col.addStretch()
-        lay.addLayout(col, 1)
-        for w in self.findChildren(QLabel):
+        self.setObjectName("tile")
+        self._enabled = enabled
+        self.setCursor(Qt.PointingHandCursor if enabled else Qt.ArrowCursor)
+        self.setMinimumSize(300, 168)
+        self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+        hover = ("#tile:hover { background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 rgba(255,255,255,0.12),"
+                 " stop:1 rgba(255,255,255,0.05)); border-color: rgba(54,187,169,0.55); }") if enabled else ""
+        self.setStyleSheet(f"#tile {{ {theme.GLASS} }} {hover}"
+                           + ("" if enabled else " #tile { background: rgba(255,255,255,0.025); border-color: rgba(255,255,255,0.07); }"))
+        lay = QVBoxLayout(self); lay.setContentsMargins(22, 20, 18, 16); lay.setSpacing(10)
+        top = QHBoxLayout(); top.setSpacing(14)
+        box = QLabel(); box.setFixedSize(52, 52); box.setAlignment(Qt.AlignCenter)
+        box.setPixmap(_tile_pixmap(icon_name, 30, None if enabled else theme.MUTED))
+        box.setStyleSheet("background: rgba(42,165,149,0.14); border: 1px solid rgba(54,187,169,0.35); border-radius: 12px;"
+                          if enabled else "background: rgba(255,255,255,0.04); border: 1px solid rgba(255,255,255,0.08); border-radius: 12px;")
+        top.addWidget(box, 0, Qt.AlignTop)
+        ttl = QLabel(title); ttl.setWordWrap(True)
+        ttl.setStyleSheet(f"font-family: {theme.FONT_DISPLAY}; font-size: 14.5pt; font-weight: 700; background: transparent;"
+                          + ("" if enabled else f" color: {theme.MUTED};"))
+        top.addWidget(ttl, 1, Qt.AlignVCenter)
+        self.actions = QHBoxLayout(); self.actions.setSpacing(6)
+        top.addLayout(self.actions)
+        lay.addLayout(top)
+        d = QLabel(text); d.setWordWrap(True); d.setAlignment(Qt.AlignLeft | Qt.AlignTop)
+        d.setStyleSheet(f"color: {theme.MUTED}; font-size: 10pt; background: transparent;"
+                        + ("" if enabled else " color: rgba(200,210,208,0.45);"))
+        lay.addWidget(d, 1)
+        self.note = QLabel(""); self.note.setWordWrap(True); self.note.hide()
+        self.note.setStyleSheet(f"color: {theme.ACCENT_HOVER}; font-size: 9pt; font-weight: 600; background: transparent;")
+        lay.addWidget(self.note)
+        for w in (box, ttl, d, self.note):
             w.setAttribute(Qt.WA_TransparentForMouseEvents)
+
+    def add_button(self, text, icon_name, primary=False, tip=""):
+        b = QPushButton(("  " + text) if text else "")
+        b.setIcon(icon(icon_name, "white" if primary else theme.TEXT)); b.setCursor(Qt.PointingHandCursor)
+        b.setMinimumHeight(32)
+        if tip:
+            b.setToolTip(tip)
+        if primary:
+            b.setStyleSheet(f"QPushButton {{ background: {theme.ACCENT}; color: white; border: none; border-radius: 8px;"
+                            f" padding: 4px 14px; font-weight: 700; }} QPushButton:hover {{ background: {theme.ACCENT_HOVER}; }}"
+                            " QPushButton:disabled { background: #3a4a48; color: #cfd8d6; }")
+        else:
+            b.setFixedWidth(32) if not text else None
+        self.actions.addWidget(b, 0, Qt.AlignTop)
+        return b
+
+    def set_note(self, text):
+        self.note.setText(text); self.note.setVisible(bool(text))
+
+    def mouseReleaseEvent(self, e):
+        if self._enabled and e.button() == Qt.LeftButton and self.rect().contains(e.position().toPoint()):
+            self.clicked.emit()
+        super().mouseReleaseEvent(e)
 
 
 class MainWindow(QMainWindow):
@@ -66,7 +120,12 @@ class MainWindow(QMainWindow):
             self.setMinimumSize(min(DESIGN_W, avail.width()), min(DESIGN_H, avail.height() - 32))
         self._update = None
         self._update_hidden = False
-        self._views = None  # (ScanbodyView, LibraryView): carregadas depois que a janela aparece
+        self._views = None  # True quando o código das telas dos módulos já foi carregado (depois que a janela aparece)
+        self.views = {}  # chave da tela -> tela
+        self._catalog = None  # módulos do catálogo (GitHub); None enquanto não chegou
+        self._downloading = None
+        self._staged: set[str] = set()  # atualizações baixadas que entram na próxima abertura
+        modules.apply_pending()  # antes de carregar qualquer módulo
         # As vistas 3D usam QOpenGLWidget. O primeiro que entra numa janela já aberta obriga o Qt a destruir a
         # janela e criar outra (ela some e reaparece). Com um QOpenGLWidget escondido desde o início, a janela já
         # nasce pronta para OpenGL e nada pisca quando as vistas 3D chegam.
@@ -74,11 +133,12 @@ class MainWindow(QMainWindow):
         self._gl_ready = QOpenGLWidget(self); self._gl_ready.setFixedSize(1, 1); self._gl_ready.hide()
         self._build(HOME)
         QTimer.singleShot(1500, self._check_update)  # procura atualização logo depois de abrir
+        QTimer.singleShot(300, self._check_modules)  # módulos para baixar e versões novas
         QTimer.singleShot(0, self._load_views)
 
     # ---------- carregamento em segundo plano ----------
-    # trimesh, pyvista e VTK levam vários segundos para carregar: a janela abre na hora com o início e as páginas
-    # de troca e de bibliotecas entram assim que os módulos estiverem prontos.
+    # trimesh, pyvista e VTK levam vários segundos para carregar: a janela abre na hora com o início e as telas
+    # dos módulos entram assim que o código delas estiver carregado.
     def _load_views(self):
         import threading
 
@@ -89,29 +149,70 @@ class MainWindow(QMainWindow):
 
         def work():
             try:
-                from . import library_view, scanbody_view  # noqa: F401  (só importa: os widgets nascem na thread da tela)
+                for m, pg in self._module_pages():
+                    try:
+                        modules.view_class(m, pg)  # só importa (a tela nasce na thread da interface)
+                    except Exception:  # noqa: BLE001  (um módulo com defeito não impede o Scope de abrir)
+                        pass
             finally:
-                self._load_sig.ready.emit()
+                try:
+                    self._load_sig.ready.emit()
+                except RuntimeError:  # a janela fechou (ou foi refeita) enquanto o código carregava
+                    pass
         threading.Thread(target=work, daemon=True).start()
 
     def _views_ready(self):
-        from .library_view import LibraryView
-        from .scanbody_view import ScanbodyView
-        self._views = (ScanbodyView, LibraryView)
+        self._views = True
         self._build(self.pages.currentIndex())
-        if self._files:
-            self.go(SWAP)
-            self.swap.open_files(self._files)
+        if self._files:  # arquivos abertos pelo Windows: vão para a tela que o manifesto marca com "files"
+            pages = self._module_pages()
+            for i, (key, v) in enumerate(self.views.items()):
+                if pages[i][1].files and hasattr(v, "open_files"):
+                    self.go(FIRST + i)
+                    v.open_files(self._files)
+                    break
             self._files = None
+
+    @staticmethod
+    def _module_pages():
+        """(módulo, tela) de todos os módulos instalados e, no modo de desenvolvimento, os do projeto."""
+        return [(m, pg) for m in modules.available() for pg in m.page_list()]
+
+    def _shutdown_views(self):
+        """Antes de refazer as telas (idioma, módulo novo) ou fechar. Uma tela com tarefa ainda rodando (ex.: lendo
+        as bibliotecas) fica guardada até a tarefa acabar: se o Python a descartasse, a QThread dela seria destruída
+        em execução, e isso derruba o programa."""
+        retired = getattr(self, "_retired", [])
+        for v in self.views.values():
+            if v is None:
+                continue
+            if hasattr(v, "shutdown"):
+                v.shutdown()
+            if v.__dict__.get("_running_tasks"):
+                retired.append(v)
+        self._retired = [v for v in retired if v.__dict__.get("_running_tasks")]
+
+    def _broken_page(self, m, exc) -> QWidget:
+        w = QWidget(); w.setObjectName("page")
+        lay = QVBoxLayout(w); lay.addStretch()
+        lb = QLabel(t("mods.broken", m=m.label(i18n.language()), e=str(exc)[:300])); lb.setWordWrap(True)
+        lb.setAlignment(Qt.AlignCenter); lb.setStyleSheet(f"color: {theme.MUTED}; font-size: 11pt;")
+        lay.addWidget(lb); lay.addStretch()
+        return w
 
     def _loading_page(self) -> QWidget:
         w = QWidget(); w.setObjectName("page")
         lay = QVBoxLayout(w); lay.addStretch()
-        lb = QLabel(t("app.loading")); lb.setAlignment(Qt.AlignCenter)
+        base = t("app.loading")  # guardado: a troca de idioma refaz a página, mas a antiga ainda pisca um instante
+        lb = QLabel(base); lb.setAlignment(Qt.AlignCenter)
         lb.setStyleSheet(f"color: {theme.MUTED}; font-size: 12pt; font-weight: 600;")
         lay.addWidget(lb); lay.addStretch()
-        dots = ["", ".", "..", "..."]
-        tm = QTimer(w); tm.timeout.connect(lambda: lb.setText(t("app.loading") + dots[(dots.index(lb.text()[len(t("app.loading")):]) + 1) % 4]))
+        step = [0]
+
+        def tick():
+            step[0] = (step[0] + 1) % 4
+            lb.setText(base + "." * step[0])
+        tm = QTimer(w); tm.timeout.connect(tick)
         tm.start(400)
         return w
 
@@ -125,7 +226,13 @@ class MainWindow(QMainWindow):
         name = QLabel("Scope"); name.setStyleSheet(f"font-weight: 700; color: {theme.ACCENT}; font-size: 11pt;")
         tl.addWidget(name); tl.addSpacing(14)
         self.nav = {}
-        for key, label in ((HOME, t("nav.home")), (SWAP, t("nav.swap")), (LIBS, t("nav.libs"))):
+        lang = i18n.language()
+        pages = self._module_pages()
+        for m in {m.key: m for m, _ in pages}.values():
+            modules.activate(m)  # os textos do módulo entram antes de montar as abas
+        tabs = [(HOME, t("nav.home"))]
+        tabs += [(FIRST + i, pg.tab(lang)) for i, (_m, pg) in enumerate(pages)]
+        for key, label in tabs:
             b = QPushButton(label); b.setCheckable(True); b.setCursor(Qt.PointingHandCursor); b.setMinimumHeight(34)
             b.setStyleSheet(f"QPushButton {{ background: transparent; border: none; border-radius: 8px; padding: 4px 14px; color: {theme.MUTED}; font-weight: 600; }}"
                             f"QPushButton:hover {{ background: rgba(255,255,255,0.06); color: {theme.TEXT}; }}"
@@ -141,15 +248,27 @@ class MainWindow(QMainWindow):
         lay.addWidget(self.scale_bar)
 
         self.pages = QStackedWidget()
-        self.pages.addWidget(self._home())
-        if self._views:
-            ScanbodyView, LibraryView = self._views
-            self.swap = ScanbodyView(); self.swap.back.connect(lambda: self.go(HOME))
-            self.libs = LibraryView(); self.libs.changed.connect(self.swap.refresh_library)
-            self.pages.addWidget(self.swap); self.pages.addWidget(self.libs)
-        else:
-            self.swap = self.libs = None
-            self.pages.addWidget(self._loading_page()); self.pages.addWidget(self._loading_page())
+        self.pages.addWidget(self._home(pages))
+        self.views = {}
+        by_module: dict[str, dict] = {}
+        for m, pg in pages:
+            view = None
+            if self._views:
+                try:
+                    view = modules.view_class(m, pg)()
+                    if hasattr(view, "back"):
+                        view.back.connect(lambda: self.go(HOME))
+                    by_module.setdefault(m.key, {})[pg.key] = view
+                except Exception as exc:  # noqa: BLE001
+                    view = self._broken_page(m, exc)
+            self.views[pg.key] = view
+            self.pages.addWidget(view if view is not None else self._loading_page())
+        for m in {m.key: m for m, _ in pages}.values():
+            if m.key in by_module:
+                try:
+                    modules.link(m, by_module[m.key])
+                except Exception:  # noqa: BLE001
+                    pass
         lay.addWidget(self.pages, 1)
         old = self.centralWidget()
         self.setCentralWidget(root)
@@ -310,20 +429,167 @@ class MainWindow(QMainWindow):
         self.upd_text.setText(t("upd.restart"))
         QTimer.singleShot(800, QApplication.instance().quit)
 
-    def _home(self) -> QWidget:
+    # ---------- módulos: catálogo, baixar, atualizar ----------
+    def _check_modules(self):
+        """Busca o catálogo no GitHub (em segundo plano): módulos para baixar e versões novas dos instalados."""
+        import threading
+
+        class _Sig(QObject):
+            got = Signal(object)
+        self._cat_sig = _Sig(self)
+        self._cat_sig.got.connect(self._got_catalog)
+
+        def work():
+            try:
+                cat = modules.catalog()
+            except Exception:  # noqa: BLE001
+                cat = []
+            try:
+                self._cat_sig.got.emit(cat)
+            except RuntimeError:
+                pass
+        threading.Thread(target=work, daemon=True).start()
+
+    def _got_catalog(self, cat):
+        self._catalog = cat
+        self._refresh_home()
+
+    def _refresh_home(self):
+        """Refaz só o início (as telas abertas dos módulos continuam como estão)."""
+        cur = self.pages.currentIndex()
+        old = self.pages.widget(HOME)
+        self.pages.insertWidget(HOME, self._home(self._module_pages()))
+        self.pages.removeWidget(old); old.deleteLater()
+        self.pages.setCurrentIndex(cur)
+
+    def _download(self, m, tile, update=False):
+        import threading
+        if self._downloading:
+            return
+        self._downloading = m.key
+        btn = tile.download_button
+        btn.setEnabled(False); btn.setText("  " + t("mods.installing.short", p=0))
+        active = update and m.key in {x.key for x, _ in self._module_pages()}
+
+        class _Sig(QObject):
+            prog = Signal(float)
+            done = Signal(object)
+        sig = _Sig(self); self._dl_mod_sig = sig
+
+        def prog(f):
+            try:
+                btn.setText("  " + t("mods.installing.short", p=int(f * 100)))
+            except RuntimeError:
+                pass
+        sig.prog.connect(prog)
+        sig.done.connect(lambda res: self._downloaded_module(m, res, active))
+
+        def work():
+            try:
+                res = modules.install(m, progress=sig.prog.emit, staged=active, cat=self._catalog or [])
+            except Exception as exc:  # noqa: BLE001
+                res = exc
+            try:
+                sig.done.emit(res)
+            except RuntimeError:
+                pass
+        threading.Thread(target=work, daemon=True).start()
+
+    def _downloaded_module(self, m, res, staged):
+        self._downloading = None
+        name = m.label(i18n.language())
+        if isinstance(res, Exception):
+            QMessageBox.warning(self, name, t("mods.fail", e=str(res)))
+            self._refresh_home()
+            return
+        if staged:  # atualização de um módulo aberto: entra quando o Scope reabrir
+            self._staged.add(m.key)
+            self._refresh_home()
+            if QMessageBox.question(self, name, t("mods.updated", m=name, v=m.version)) == QMessageBox.Yes:
+                self._reopen()
+            return
+        self._rebuild_with_modules()
+
+    def _rebuild_with_modules(self):
+        if any(v is not None and getattr(v, "unsaved", lambda: False)() for v in self.views.values()):
+            if QMessageBox.question(self, t("dlg.discard.title"), t("dlg.discard")) != QMessageBox.Yes:
+                self._refresh_home()
+                return
+        self._shutdown_views()
+        self._views = None
+        self._build(HOME)
+        self._load_views()  # o código do módulo novo carrega em segundo plano, como na abertura
+
+    def _remove_module(self, m):
+        name = m.label(i18n.language())
+        if QMessageBox.question(self, name, t("mods.remove.confirm", m=name)) != QMessageBox.Yes:
+            return
+        self._shutdown_views()
+        for v in self.views.values():
+            if v is not None:
+                v.setParent(None)
+        try:
+            modules.uninstall(m.key)
+        except OSError as exc:
+            QMessageBox.warning(self, name, t("mods.fail", e=str(exc)))
+        self._build(HOME)
+
+    def _home(self, pages) -> QWidget:
+        from datetime import datetime
         w = QWidget(); w.setObjectName("page")
-        lay = QVBoxLayout(w); lay.setContentsMargins(70, 56, 70, 40); lay.setSpacing(14)
-        lay.addStretch(1)
+        lay = QVBoxLayout(w); lay.setContentsMargins(64, 44, 64, 28); lay.setSpacing(6)
         eb = QLabel("SCOPE"); eb.setStyleSheet(f"color: {theme.ACCENT_HOVER}; font-size: 9pt; font-weight: 600; letter-spacing: 2px;")
-        h = QLabel(t("home.title")); h.setStyleSheet(f"font-family: {theme.FONT_DISPLAY}; font-size: 28pt; font-weight: 700;")
-        s = QLabel(t("home.sub")); s.setWordWrap(True); s.setStyleSheet(f"color: {theme.MUTED}; font-size: 11pt;")
-        lay.addWidget(eb); lay.addWidget(h); lay.addWidget(s); lay.addSpacing(14)
-        row = QHBoxLayout(); row.setSpacing(16)
-        a = _Tile("crosshair-simple", t("home.swap.title"), t("home.swap.desc")); a.clicked.connect(lambda: self.go(SWAP))
-        b = _Tile("folder-open", t("home.libs.title"), t("home.libs.desc")); b.clicked.connect(lambda: self.go(LIBS))
-        row.addWidget(a); row.addWidget(b)
-        lay.addLayout(row)
-        lay.addStretch(2)
+        h = datetime.now().hour
+        greet = t("home.morning") if 5 <= h < 12 else (t("home.afternoon") if 12 <= h < 18 else t("home.evening"))
+        g = QLabel(greet); g.setStyleSheet(f"font-family: {theme.FONT_DISPLAY}; font-size: 30pt; font-weight: 700;")
+        s = QLabel(t("home.title")); s.setStyleSheet(f"color: {theme.MUTED}; font-size: 12pt;")
+        lay.addWidget(eb); lay.addWidget(g); lay.addWidget(s); lay.addSpacing(26)
+
+        lang = i18n.language()
+        grid = QGridLayout(); grid.setHorizontalSpacing(20); grid.setVerticalSpacing(20)
+        cat = {m.key: m for m in (self._catalog or []) if m.kind == "module"}
+        ups = modules.updates(self._catalog or []) if self._catalog else {}
+        tiles = []
+        for i, (m, pg) in enumerate(pages):
+            c = _Tile(pg.icon, pg.title(lang), pg.desc(lang))
+            c.clicked.connect(lambda k=FIRST + i: self.go(k))
+            if not m.dev:
+                first = pg.key == m.page_list()[0].key
+                if first and m.key in ups:
+                    nb = ups[m.key]
+                    c.download_button = c.add_button(t("mods.update"), "rerun", primary=True)
+                    c.download_button.clicked.connect(lambda _c=False, mm=nb, cc=c: self._download(mm, cc, update=True))
+                    c.set_note(t("mods.newer", v=nb.version))
+                elif first and m.key in self._staged:
+                    c.set_note(t("mods.next"))
+                if first:
+                    more = c.add_button("", "more", tip=t("mods.more"))
+                    menu = QMenu(more)
+                    menu.addAction(icon("trash", theme.TEXT), t("mods.remove")).triggered.connect(
+                        lambda _c=False, mm=m: self._remove_module(mm))
+                    more.clicked.connect(lambda _c=False, b=more, mn=menu: mn.exec(b.mapToGlobal(b.rect().bottomLeft())))
+            tiles.append(c)
+        have = {m.key for m, _ in pages}
+        for m in cat.values():  # o que dá para baixar: apagado, com o botão
+            if m.key in have:
+                continue
+            c = _Tile(m.icon, m.label(lang), m.text(lang), enabled=False)
+            c.download_button = c.add_button(t("mods.install"), "load", primary=True)
+            c.download_button.clicked.connect(lambda _c=False, mm=m, cc=c: self._download(mm, cc))
+            c.set_note(t("mods.size", mb=i18n.num(max(modules.download_size(m, self._catalog or []) / 1e6, 0.1), 1)))
+            tiles.append(c)
+        cols = 3 if len(tiles) > 4 or len(tiles) == 3 else 2
+        for i, c in enumerate(tiles):
+            grid.addWidget(c, i // cols, i % cols)
+        for k in range(cols):
+            grid.setColumnStretch(k, 1)
+        if not tiles:
+            empty = QLabel(t("mods.offline") if self._catalog is not None else t("mods.loading"))
+            empty.setStyleSheet(f"color: {theme.MUTED}; font-size: 11pt;")
+            grid.addWidget(empty, 0, 0)
+        box = QWidget(); box.setMaximumWidth(1180); box.setLayout(grid)
+        lay.addWidget(box)
+        lay.addStretch(1)
         # créditos
         link = f"color: {theme.ACCENT_HOVER}; text-decoration: none;"
         cr = QLabel(f"<span style='color:{theme.MUTED}'>{t('credits.by')}</span> <b>Rodrigo Pereira Cobo</b>"
@@ -350,14 +616,13 @@ class MainWindow(QMainWindow):
     def set_language(self, code: str):
         if code == i18n.language():
             return
-        if getattr(self, "swap", None) is not None and self.swap.swaps:
+        if any(v is not None and getattr(v, "unsaved", lambda: False)() for v in self.views.values()):
             if QMessageBox.question(self, t("dlg.discard.title"), t("dlg.discard")) != QMessageBox.Yes:
                 return
         page = self.pages.currentIndex()
         self.settings.setValue("language", code)
         i18n.set_language(code)
-        if self.swap is not None:
-            self.swap.shutdown(); self.libs.shutdown()
+        self._shutdown_views()
         self._build(page)
 
     def go(self, page: int):
@@ -366,8 +631,7 @@ class MainWindow(QMainWindow):
             b.setChecked(k == page)
 
     def closeEvent(self, e):
-        if self.swap is not None:
-            self.swap.shutdown(); self.libs.shutdown()
+        self._shutdown_views()
         super().closeEvent(e)
 
 
@@ -405,6 +669,18 @@ def _work_area() -> tuple[float, float, float] | None:
         dpr = (x.value or 96) / 96
     except Exception:  # noqa: BLE001
         dpr = 1.0
+    if not u.IsProcessDPIAware():
+        # sem DPI declarado (rodando pelo Python) o Windows diz 96 dpi; a razão entre a resolução física e a
+        # lógica dá o fator verdadeiro (125%, 150%...)
+        try:
+            dc = u.GetDC(0)
+            g = ctypes.windll.gdi32
+            phys, logi = g.GetDeviceCaps(dc, 118), g.GetDeviceCaps(dc, 8)  # DESKTOPHORZRES, HORZRES
+            u.ReleaseDC(0, dc)
+            if logi > 0 and phys > logi:
+                dpr = max(dpr, phys / logi)
+        except Exception:  # noqa: BLE001
+            pass
     if u.IsProcessDPIAware():  # executável com manifesto de DPI: a área vem em pixels físicos
         w, h = w / dpr, h / dpr
     return w, h - 32, dpr  # menos a barra de título
@@ -429,6 +705,33 @@ def _fit_scale() -> None:
         os.environ["QT_SCALE_FACTOR"] = f"{f:.4f}"
 
 
+class _FullRepaint(QObject):
+    """Com a interface em escala fracionária, o Qt redesenha ao passar o mouse só um retângulo arredondado da
+    parte que mudou (a aba, o botão) e corta pedaços: metade do realce aparece, a outra fica. Aqui o controle
+    inteiro, com 2 px de folga em volta, é redesenhado a cada entrada, saída e movimento do mouse."""
+
+    _EVENTS = {QEvent.Enter, QEvent.Leave, QEvent.HoverEnter, QEvent.HoverLeave, QEvent.HoverMove,
+               QEvent.MouseButtonPress, QEvent.MouseButtonRelease}
+
+    def eventFilter(self, obj, ev):
+        if ev.type() in self._EVENTS and isinstance(obj, QWidget) and obj.isVisible():
+            parent = obj.parentWidget()
+            if parent is not None:
+                parent.update(obj.geometry().adjusted(-2, -2, 2, 2))
+            obj.update()
+        return False
+
+
+def _crisp_text(app) -> None:
+    """Texto sem "hinting" (o encaixe de cada letra na grade de pixels): com a interface reduzida as letras ficam
+    pequenas e o encaixe arredonda o avanço de cada uma, juntando palavras ("Instalarbibliotecas") e separando
+    letras. Sem ele as posições são fracionárias e o espaçamento sai certo."""
+    from PySide6.QtGui import QFont
+    f = app.font()
+    f.setHintingPreference(QFont.PreferNoHinting)
+    app.setFont(f)
+
+
 def run(files: list[str] | None = None, auto_close_ms: int | None = None, screenshot: str | None = None) -> int:
     if not QApplication.instance():
         _fit_scale()
@@ -451,6 +754,11 @@ def run(files: list[str] | None = None, auto_close_ms: int | None = None, screen
             ico.addPixmap(logo_pixmap(s_))
         app.setWindowIcon(ico)
     theme.load_fonts()
+    _crisp_text(app)
+    dpr = app.primaryScreen().devicePixelRatio()  # já com o nosso fator (QT_SCALE_FACTOR)
+    if abs(dpr - round(dpr)) > 1e-3:
+        app._full_repaint = _FullRepaint(app)
+        app.installEventFilter(app._full_repaint)
     app.setStyleSheet(theme.QSS)
     saved = QSettings("Scope", "Scope").value("language", "")
     i18n.set_language(saved if saved in LANGUAGES else i18n.detect_system_language())
