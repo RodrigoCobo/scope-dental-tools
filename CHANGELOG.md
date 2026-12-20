@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.3.0
+
+**Scope is now a hub**
+* Scope comes empty and each tool is a module you download from the home screen: get only the ones you want.
+* Each module brings the libraries it needs. Libraries shared by several modules are downloaded only once and are removed when no module uses them anymore.
+* Modules update from the home screen without reinstalling Scope. Updating Scope or a module keeps your scanbody libraries and the downloaded libraries.
+* The installer went from 131 MB to 42 MB. The first module downloads about 160 MB (the 3D libraries); the next ones only a few hundred KB.
+* After this update, download Scanbody swap again from the home screen.
+
+**New module: Occlusal adjustment**
+* Seats the lower arch in occlusion with the upper, with contact colors, a before and after view and a PDF report in every language.
+* Scanbodies are found by their shape and left out of the calculation, so they no longer hold the bite open.
+
+**Interface**
+* Greeting on the home screen and a cleaner layout.
+* Text and button highlights render correctly on screens with scaling (125%, 150%), and the interface no longer shrinks more than needed on small screens.
+
 ## 0.2.0
 
 **Automatic detection**

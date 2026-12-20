@@ -240,8 +240,10 @@ def test_install_rar_needs_a_tool_or_fails_cleanly(tmp_path):
 def test_languages_are_complete_and_formatted():
     import re
 
-    from scope import i18n
+    from scope import i18n, modules
 
+    for m in modules._dev_modules().values():  # os textos dos módulos do projeto (troca, mordida) entram também
+        modules.activate(m)
     base = i18n.STR["en"]
     assert len(i18n.LANGUAGES) >= 12 and set(i18n.STR) == set(i18n.LANGUAGES)
     for code, table in i18n.STR.items():

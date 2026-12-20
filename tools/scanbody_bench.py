@@ -98,9 +98,15 @@ def _place(entry, pose, g) -> trimesh.Trimesh:
 
 def make_arch(entries, rng, n_sb: int):
     ridge, g = _ridge(rng)
-    angs = np.sort(rng.choice(np.linspace(-150, -30, 13), size=n_sb + 3, replace=False))
+    angs = np.linspace(-150, -30, 13)  # vagas ao longo do arco (a cada ~4,2 mm)
     spots = [(24.0 * np.cos(np.radians(a)), 24.0 * np.sin(np.radians(a)) - 8.0) for a in angs]
     rng.shuffle(spots)
+    # implantes a pelo menos 7 mm de centro a centro (na boca, menos que isso os scanbodies se encostam)
+    sb_spots = []
+    for sp in spots:
+        if len(sb_spots) < n_sb and all(np.hypot(sp[0] - q[0], sp[1] - q[1]) >= 7.0 for q in sb_spots):
+            sb_spots.append(sp)
+    spots = sb_spots + [sp for sp in spots if sp not in sb_spots]
     parts, truth = [ridge], []
     for (x, y) in spots[:n_sb]:
         e = entries[rng.integers(len(entries))]
@@ -114,7 +120,7 @@ def make_arch(entries, rng, n_sb: int):
         pose[:3, 3] = plat - pose[:3, :3] @ np.array([0, 0, e.platform_z])
         parts.append(_place(e, pose, g))
         truth.append((e, pose))
-    for (x, y) in spots[n_sb:]:
+    for (x, y) in spots[n_sb:n_sb + 3]:
         parts.append(_tooth((x, y), g, rng))
     scan = trimesh.util.concatenate(parts)
     v = np.asarray(scan.vertices) + rng.normal(0, NOISE, (len(scan.vertices), 3))
@@ -125,15 +131,43 @@ def _plat(entry, m):
     return m[:3, :3] @ np.array([0, 0, entry.platform_z]) + m[:3, 3]
 
 
-def score_arch(found, truth):
+def _top(entry, m):
+    return m[:3, :3] @ np.array([0, 0, float(entry.mesh.vertices[:, 2].max())]) + m[:3, 3]
+
+
+def _visible_same(e, pose, f, scan_tree) -> bool:
+    """A parte da peça verdadeira que aparece no escaneamento coincide com a peça achada (na pose achada)? Então
+    a diferença entre as duas está só sob a gengiva: o escaneamento não tem como separá-las."""
+    from scipy.spatial import cKDTree
+    tp = e.samples()[0] @ pose[:3, :3].T + pose[:3, 3]
+    tp = tp[scan_tree.query(tp)[0] < 0.06]  # só o que foi escaneado
+    if len(tp) < 50:
+        return False
+    fv = np.asarray(f.entry.mesh.vertices)
+    m = trimesh.Trimesh(fv @ f.matrix[:3, :3].T + f.matrix[:3, 3], f.entry.mesh.faces, process=False)
+    d = np.abs(trimesh.proximity.ProximityQuery(m).signed_distance(tp))
+    return float(np.percentile(d, 95)) < 0.06
+
+
+def score_arch(found, truth, scan=None):
+    from scipy.spatial import cKDTree as _KD
+    scan_tree = _KD(np.asarray(scan.vertices)) if scan is not None else None
     rows = []
-    for e, pose in truth:
+    # cada achado vale para um scanbody só (o mais perto, pela ponta: a plataforma fica sob a gengiva e muda com o
+    # comprimento da variante); pares mais perto primeiro
+    pairs = sorted((float(np.linalg.norm(_top(f.entry, f.matrix) - _top(e, pose))), i, j)
+                   for i, (e, pose) in enumerate(truth) for j, f in enumerate(found))
+    match, used = {}, set()
+    for d, i, j in pairs:
+        if d < 3.0 and i not in match and j not in used:
+            match[i] = j
+            used.add(j)
+    for i, (e, pose) in enumerate(truth):
         p_true = _plat(e, pose)
-        best, bd = None, 3.0
-        for f in found:
-            d = np.linalg.norm(_plat(f.entry, f.matrix) - p_true)
-            if d < bd:
-                best, bd = f, d
+        best = found[match[i]] if i in match else None
+        bd = 0.0
+        if best is not None:
+            bd = np.linalg.norm(_plat(best.entry, best.matrix) - p_true)
         row = {"model": f"{e.manufacturer} {e.name}", "path": str(e.path)}
         if best is None:
             row.update(found=False)
@@ -155,7 +189,8 @@ def score_arch(found, truth):
         idx_err = float(np.mean(tree.query(a)[0]))
         row.update(found=True, exact=same, equivalent=equiv, chosen=f"{best.entry.manufacturer} {best.entry.name}",
                    pos_mm=float(bd), axis_deg=float(ang), index_mm=idx_err,
-                   rms=float(best.fit.rms), uncertain=bool(getattr(best, "uncertain", False)))
+                   rms=float(best.fit.rms), uncertain=bool(getattr(best, "uncertain", False)),
+                   hidden_only=bool(scan_tree is not None and not same and _visible_same(e, pose, best, scan_tree)))
         rows.append(row)
     return rows
 
@@ -165,9 +200,10 @@ def summarize(rows) -> str:
     fnd = [r for r in rows if r.get("found")]
     ex = sum(r["exact"] for r in fnd)
     eq = sum(r["equivalent"] for r in fnd)
-    wrong = [r for r in fnd if not r["equivalent"]]
+    hidden = [r for r in fnd if r.get("hidden_only") and (not r["equivalent"] or r["pos_mm"] > 0.15)]
+    wrong = [r for r in fnd if not r["equivalent"] and r not in hidden]
     spin_bad = [r for r in fnd if r["equivalent"] and r["index_mm"] > 0.15]
-    pos_bad = [r for r in fnd if r["equivalent"] and r["pos_mm"] > 0.15]
+    pos_bad = [r for r in fnd if r["equivalent"] and r["pos_mm"] > 0.15 and r not in hidden]
     unc = [r for r in fnd if r.get("uncertain")]
     lines = [
         f"scanbodies colocados: {n}",
@@ -177,6 +213,8 @@ def summarize(rows) -> str:
         f"modelo errado:        {len(wrong)}",
         f"giro errado (>0,15 mm nos pontos de indexação, modelo certo): {len(spin_bad)}",
         f"posição errada (>0,15 mm na plataforma, modelo certo):        {len(pos_bad)}",
+        f"variante só difere sob a gengiva (impossível pelo escaneamento): {len(hidden)}, "
+        f"marcados 'confira': {sum(1 for r in hidden if r.get('uncertain'))}",
     ]
     if fnd:
         lines.append(f"erro mediano: posição {np.median([r['pos_mm'] for r in fnd]):.3f} mm · eixo "
@@ -191,6 +229,10 @@ def summarize(rows) -> str:
         lines.append(f"  ERRADO  {r['model']}  →  {r['chosen']}  (rms {r['rms']:.3f})")
     for r in [r for r in rows if not r.get("found")][:10]:
         lines.append(f"  NÃO ACHOU  {r['model']}")
+    for r in pos_bad[:10]:
+        lines.append(f"  POSIÇÃO  {r['model']}  →  {r['chosen']}  ({r['pos_mm']:.2f} mm)")
+    for r in hidden[:10]:
+        lines.append(f"  SOB A GENGIVA  {r['model']}  →  {r['chosen']}  ({r['pos_mm']:.2f} mm)")
     for r in spin_bad[:10]:
         lines.append(f"  GIRO  {r['model']}  ({r['index_mm']:.2f} mm)")
     return "\n".join(lines)
@@ -203,6 +245,8 @@ def main():
     ap.add_argument("--seed", type=int, default=1)
     ap.add_argument("--library", default=None)
     ap.add_argument("--out", default=None)
+    ap.add_argument("--arch-dir", default=None,
+                    help="pasta das arcadas: grava na primeira vez e reusa depois (compara versões nas mesmas arcadas)")
     a = ap.parse_args()
     root = Path(a.library) if a.library else default_root()
     # só scanbodies de verdade (capas de cicatrização e pilares baixos não são marcadores de escaneamento)
@@ -210,11 +254,23 @@ def main():
     all_entries = usable(scan_library(root))[0]
     rng = np.random.default_rng(a.seed)
     rows, t0 = [], time.time()
+    by_path = {str(e.path): e for e in all_entries}
     for k in range(a.arches):
-        scan, truth = make_arch(entries, rng, a.per)
+        f = Path(a.arch_dir) / f"arcada_{a.seed}_{k}.npz" if a.arch_dir else None
+        if f is not None and f.exists():
+            z = np.load(f, allow_pickle=False)
+            scan = trimesh.Trimesh(z["v"], z["f"], process=False)
+            truth = [(by_path[str(pth)], pose) for pth, pose in zip(z["paths"], z["poses"])]
+        else:
+            scan, truth = make_arch(entries, rng, a.per)
+            if f is not None:
+                f.parent.mkdir(parents=True, exist_ok=True)
+                np.savez_compressed(f, v=np.asarray(scan.vertices), f=np.asarray(scan.faces),
+                                    paths=np.array([str(e.path) for e, _ in truth]),
+                                    poses=np.array([p for _, p in truth]))
         t = time.time()
         found = detect.identify(scan, all_entries)
-        r = score_arch(found, truth)
+        r = score_arch(found, truth, scan)
         for x in r:
             x["arch"] = k
         rows += r

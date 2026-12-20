@@ -5,7 +5,7 @@ from __future__ import annotations
 import traceback
 
 from PySide6.QtCore import QObject, QSize, Qt, QThread, Signal
-from PySide6.QtGui import QColor, QPainter, QPen
+from PySide6.QtGui import QColor, QFont, QPainter, QPen
 from PySide6.QtWidgets import (
     QFrame, QHBoxLayout, QLabel, QPushButton, QSizePolicy, QToolButton, QVBoxLayout, QWidget,
 )
@@ -238,3 +238,118 @@ def chip(text, color):
     l.setStyleSheet(f"background: {color}22; color: {color}; border: 1px solid {color}66; border-radius: 9px;"
                     f" padding: 1px 8px; font-size: 8pt;")
     return l
+
+
+class LoadingRing(QWidget):
+    """Loading moderno: anel girando com cauda em degradê, progresso que anda suave até o valor, porcentagem
+    no meio e uma barra fina com brilho correndo. Nunca fica parado (60 quadros por segundo)."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        from PySide6.QtCore import QTimer
+        self.setFixedSize(460, 230)
+        self._min, self._max = 0, 100
+        self._target = 0.0
+        self._shown = 0.0
+        self._phase = 0.0
+        self._timer = QTimer(self); self._timer.timeout.connect(self._tick); self._timer.start(16)
+
+    # mesma interface usada antes com QProgressBar
+    def setRange(self, lo, hi):
+        self._min, self._max = lo, hi
+
+    def setValue(self, v):
+        self._raw = float(v)
+        span = self._max - self._min
+        self._target = 100.0 * (float(v) - self._min) / span if span > 0 else float(v)
+        if v <= self._min:
+            self._shown = 0.0
+
+    def value(self):
+        return int(getattr(self, "_raw", self._target))
+
+    def maximum(self):
+        return self._max
+
+    def setFormat(self, _fmt):                      # compatível com QProgressBar (o texto fica no anel)
+        pass
+
+    def _busy(self):
+        return self._max == 0
+
+    def _tick(self):
+        if not self.isVisible():
+            return
+        self._phase = (self._phase + 0.016) % 1000.0
+        if not self._busy():
+            # anda devagar até o alvo e, enquanto espera, ainda avança um pouquinho (nunca parece travado)
+            goal = self._target if self._target >= 100 else min(self._target + 6.0, 99.0)
+            speed = 0.10 if self._shown < self._target else 0.004
+            self._shown += (goal - self._shown) * speed
+        # o fundo é transparente: quem apaga o quadro anterior é o pai. Com a interface em escala fracionária o
+        # retângulo arredondado deixa restos (rastros dos pontinhos); o pai redesenha com folga
+        par = self.parentWidget()
+        if par is not None:
+            par.update(self.geometry().adjusted(-2, -2, 2, 2))
+        else:
+            self.update()
+
+    def paintEvent(self, _ev):
+        from PySide6.QtGui import QPainter, QPen, QConicalGradient, QLinearGradient, QBrush
+        from PySide6.QtCore import QRectF
+        import math
+        p = QPainter(self); p.setRenderHint(QPainter.Antialiasing)
+        acc = QColor(theme.ACCENT); acc2 = QColor(theme.ACCENT_HOVER)
+        cx, cy, R = self.width() / 2, 92, 66
+        ring = QRectF(cx - R, cy - R, 2 * R, 2 * R)
+        # trilho
+        p.setPen(QPen(QColor(255, 255, 255, 22), 9, Qt.SolidLine, Qt.RoundCap)); p.drawEllipse(ring)
+        # brilho suave atrás
+        glow = 0.5 + 0.5 * math.sin(self._phase * 3.0)
+        g = QColor(acc); g.setAlpha(int(18 + 22 * glow))
+        p.setPen(Qt.NoPen); p.setBrush(g); p.drawEllipse(ring.adjusted(14, 14, -14, -14))
+        rot = (self._phase * 360 * 0.9) % 360
+        if self._busy():
+            span = 90 + 70 * math.sin(self._phase * 2.2)
+            frac = None
+        else:
+            frac = max(0.0, min(1.0, self._shown / 100.0))
+            span = max(8.0, 360 * frac)
+        grad = QConicalGradient(cx, cy, -rot)
+        c0 = QColor(acc2); c1 = QColor(acc); c1.setAlpha(40)
+        grad.setColorAt(0.0, c0); grad.setColorAt(min(0.99, span / 360), c1); grad.setColorAt(1.0, c1)
+        p.setPen(QPen(QBrush(grad), 9, Qt.SolidLine, Qt.RoundCap))
+        start = (90 - rot) if self._busy() else 90
+        if frac is not None:
+            # progresso fixo desde o topo + um cometa girando por cima
+            p.setPen(QPen(acc, 9, Qt.SolidLine, Qt.RoundCap))
+            p.drawArc(ring, 90 * 16, int(-span * 16))
+            cg = QConicalGradient(cx, cy, -rot); w = QColor(255, 255, 255, 170); z = QColor(255, 255, 255, 0)
+            cg.setColorAt(0.0, w); cg.setColorAt(0.12, z); cg.setColorAt(1.0, z)
+            p.setPen(QPen(QBrush(cg), 3, Qt.SolidLine, Qt.RoundCap))
+            p.drawArc(ring.adjusted(-9, -9, 9, 9), int(-rot * 16), int(-60 * 16))
+        else:
+            p.drawArc(ring, int(start * 16), int(-span * 16))
+        # texto no meio
+        p.setPen(QColor(theme.TEXT))
+        f = QFont(self.font()); f.setPointSizeF(22); f.setBold(True); p.setFont(f)
+        txt = f"{int(round(self._shown))}%" if frac is not None else ""
+        if txt:
+            p.drawText(ring, Qt.AlignCenter, txt)
+        else:  # três pontinhos pulando
+            for i in range(3):
+                y = cy + 6 * math.sin(self._phase * 7 - i * 0.7)
+                p.setPen(Qt.NoPen); p.setBrush(acc2 if i == 1 else acc)
+                p.drawEllipse(QRectF(cx - 22 + i * 18, y - 5, 10, 10))
+        # barra fina com brilho correndo
+        bw, by = 380, 196
+        bx = cx - bw / 2
+        p.setPen(Qt.NoPen); p.setBrush(QColor(255, 255, 255, 20)); p.drawRoundedRect(QRectF(bx, by, bw, 6), 3, 3)
+        fill = bw * (frac if frac is not None else 1.0)
+        lg = QLinearGradient(bx, 0, bx + bw, 0); lg.setColorAt(0, acc); lg.setColorAt(1, acc2)
+        p.setBrush(QBrush(lg)); p.drawRoundedRect(QRectF(bx, by, fill, 6), 3, 3)
+        sx = bx + ((self._phase * 0.6) % 1.0) * (bw + 120) - 60
+        sh = QLinearGradient(sx - 60, 0, sx + 60, 0)
+        sh.setColorAt(0, QColor(255, 255, 255, 0)); sh.setColorAt(0.5, QColor(255, 255, 255, 120)); sh.setColorAt(1, QColor(255, 255, 255, 0))
+        p.setBrush(QBrush(sh)); p.setClipRect(QRectF(bx, by, fill, 6)); p.drawRect(QRectF(sx - 60, by, 120, 6))
+        p.end()

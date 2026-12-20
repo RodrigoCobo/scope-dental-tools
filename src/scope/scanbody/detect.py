@@ -44,6 +44,7 @@ class Site:
     center: np.ndarray | None = None  # centro dessa face plana
     face: np.ndarray | None = None  # centro da face do topo, mesmo sem inclinação (o ponto mais alto fica na borda)
     cap: np.ndarray | None = None  # centro da área voltada para cima perto do topo (outra estimativa do centro)
+    extra: bool = False  # ponta achada só de perto (fim da fila): para seguir, o encaixe inicial tem de ser bom
 
 
 @dataclass
@@ -128,6 +129,10 @@ def estimate_up(mesh: trimesh.Trimesh) -> np.ndarray:
     return n if flux >= 0 else -n
 
 
+EXTRA_SITES = int(os.environ.get("SCOPE_EXTRA_SITES", "8"))
+EXTRA_MIN_H = float(os.environ.get("SCOPE_EXTRA_MIN_H", "2.0"))  # mm acima do entorno para uma ponta extra
+
+
 def find_sites(scan: trimesh.Trimesh, up: np.ndarray, max_sites: int = 12, cell: float = 0.4,
                open_radius: float = 3.4, min_height: float = 2.0) -> list[Site]:
     """Pontas estreitas que se destacam do entorno: máximos locais do "top-hat" do mapa de alturas (a abertura
@@ -152,22 +157,64 @@ def find_sites(scan: trimesh.Trimesh, up: np.ndarray, max_sites: int = 12, cell:
     disk = (xx ** 2 + yy ** 2) <= r * r
     tophat = grid - ndimage.grey_opening(grid, footprint=disk)
     tophat[ndimage.binary_dilation(empty, iterations=2)] = 0  # bordas sem dados não valem
-    rp = int(round(2.5 / cell))
-    yy, xx = np.mgrid[-rp:rp + 1, -rp:rp + 1]
-    peaks = (tophat >= ndimage.maximum_filter(tophat, footprint=(xx ** 2 + yy ** 2) <= rp * rp)) & (tophat >= min_height)
-    sites: list[Site] = []
-    for pu, pw in zip(*np.nonzero(peaks)):
-        sel = (np.abs(iu - pu) <= rp) & (np.abs(iw - pw) <= rp)
-        if not sel.any():
-            continue
-        i = np.nonzero(sel)[0][np.argmax(h[sel])]
-        sites.append(Site(v[i].copy(), up.copy(), float(tophat[pu, pw])))
-    sites.sort(key=lambda s: -s.score)
-    kept: list[Site] = []
-    for s in sites:  # plateaus dão vários máximos: um por região
-        if all(np.linalg.norm(s.top - k.top) > 2.5 for k in kept):
-            kept.append(s)
-    return kept[:max_sites]
+    def peaks_of(radius: float) -> list[Site]:
+        rp = int(round(radius / cell))
+        yy, xx = np.mgrid[-rp:rp + 1, -rp:rp + 1]
+        pk = (tophat >= ndimage.maximum_filter(tophat, footprint=(xx ** 2 + yy ** 2) <= rp * rp)) & (tophat >= min_height)
+        out: list[Site] = []
+        for pu, pw in zip(*np.nonzero(pk)):
+            sel = (np.abs(iu - pu) <= rp) & (np.abs(iw - pw) <= rp)
+            if sel.any():
+                i = np.nonzero(sel)[0][np.argmax(h[sel])]
+                out.append(Site(v[i].copy(), up.copy(), float(tophat[pu, pw])))
+        out.sort(key=lambda s: -s.score)
+        kept: list[Site] = []
+        for s in out:  # plateaus dão vários máximos: um por região
+            if all(np.linalg.norm(s.top - k.top) > 2.5 for k in kept):
+                kept.append(s)
+        return kept
+
+    main = peaks_of(2.5)[:max_sites]
+    # pontas que só aparecem olhando de perto: um scanbody baixo ou inclinado encostado num dente mais alto não é
+    # o máximo num raio de 2,5 mm. Entram no fim da fila (não tiram lugar dos principais) e o filtro rápido do
+    # encaixe descarta o que não for scanbody
+    extra = [s for s in peaks_of(1.2) if s.score >= max(min_height, EXTRA_MIN_H)
+             and all(np.linalg.norm(s.top - k.top) > 2.0 for k in main)]
+    if extra:  # na fila, primeiro o que tem parede íngreme logo abaixo da ponta (gengiva e cristas não têm)
+        steep = _steepness(scan, up, extra)
+        extra = [s for s, k in sorted(zip(extra, steep), key=lambda t: -t[1]) if k >= 0.18]
+    for s in extra:
+        s.extra = True
+    return main + extra[:EXTRA_SITES]
+
+
+def _steepness(scan, up, sites, radius: float = 3.0, depth: float = 4.0) -> list[float]:
+    """Fração da área perto de cada ponta (até `radius` ao lado e `depth` abaixo) com parede íngreme."""
+    cen = np.asarray(scan.triangles_center)
+    nz = np.abs(np.asarray(scan.face_normals) @ up)
+    area = np.asarray(scan.area_faces)
+    tree = _face_tree(scan)
+    out = []
+    for s in sites:
+        idx = np.asarray(tree.query_ball_point(s.top, np.hypot(radius, depth)), int)
+        if len(idx) == 0:
+            out.append(0.0); continue
+        rel = cen[idx] - s.top
+        hh = rel @ up
+        lat = np.linalg.norm(rel - np.outer(hh, up), axis=1)
+        m = (lat < radius) & (hh < 0.3) & (hh > -depth)
+        a = area[idx][m]
+        out.append(float(a[nz[idx][m] < 0.55].sum() / max(a.sum(), 1e-9)))
+    return out
+
+
+def _face_tree(scan):
+    t = scan.__dict__.get("_scope_face_tree")
+    if t is None:
+        from scipy.spatial import cKDTree
+        t = cKDTree(np.asarray(scan.triangles_center))
+        scan.__dict__["_scope_face_tree"] = t
+    return t
 
 
 def estimate_axis(scan: trimesh.Trimesh, site: Site, radius: float = 3.2) -> None:
@@ -184,7 +231,10 @@ def estimate_axis(scan: trimesh.Trimesh, site: Site, radius: float = 3.2) -> Non
     if sel.any():
         w = np.asarray(scan.area_faces)[sel]
         site.cap = (cen[sel] * w[:, None]).sum(0) / w.sum()
-    near = np.nonzero(np.linalg.norm(cen - site.top, axis=1) < radius)[0]
+    # em volta do centro do chapéu (o ponto mais alto de um scanbody inclinado fica na borda e a esfera em volta
+    # dele pega mais parede que topo)
+    mid = site.cap if site.cap is not None else site.top
+    near = np.nonzero(np.linalg.norm(cen - mid, axis=1) < radius)[0]
     if len(near) < 30:
         return
     n = np.asarray(scan.face_normals)[near]
@@ -199,20 +249,74 @@ def estimate_axis(scan: trimesh.Trimesh, site: Site, radius: float = 3.2) -> Non
     best = cand[int(np.argmax(w))]
     sel = n @ best > 0.94
     if a[sel].sum() < 4.0:  # mm²: o anel do topo de um scanbody tem bem mais que isso
+        _axis_from_wall(scan, site, mid)  # topo arredondado ou cônico: o eixo vem da parede
         return
     axis = (n[sel] * a[sel][:, None]).sum(0)
     axis /= np.linalg.norm(axis)
     site.face = (cen[near[sel]] * a[sel][:, None]).sum(0) / a[sel].sum()
-    if np.degrees(np.arccos(np.clip(axis @ site.up, -1, 1))) < 8.0:
+    tilt = np.degrees(np.arccos(np.clip(axis @ site.up, -1, 1)))
+    if tilt > 40.0:  # mais que 40°: é uma face lateral plana (indexação), não o topo
+        _axis_from_wall(scan, site, mid)
+        return
+    if tilt < 8.0:  # topo reto; mas há topos chanfrados: a parede confirma (ou não) que a peça está em pé
+        _axis_from_wall(scan, site, mid, strict=True)
         return
     site.axis = axis
     site.center = (cen[near[sel]] * a[sel][:, None]).sum(0) / a[sel].sum()
+
+
+def _wall_axis(scan, site, mid, radius: float = 3.6, depth: float = 4.5):
+    """Eixo pela parede: as normais de uma parede cilíndrica são perpendiculares ao eixo, então o eixo é a direção
+    em que elas menos variam (menor autovalor de Σ a·n·nᵀ). Refina em casca: com o eixo da volta anterior, fica só
+    com a parede à distância típica dele (tira gengiva e dente vizinho). Devolve (eixo, razão dos autovalores)."""
+    cen = np.asarray(scan.triangles_center)
+    n = np.asarray(scan.face_normals)
+    area = np.asarray(scan.area_faces)
+    axis, c = np.asarray(site.up, float), np.asarray(mid, float)
+    ratio = 1.0
+    for it in range(int(os.environ.get("SCOPE_WALL_IT", "4"))):
+        rel = cen - c
+        h = rel @ axis
+        radial = rel - np.outer(h, axis)
+        lat = np.linalg.norm(radial, axis=1)
+        m = (lat < radius) & (h < 0.5) & (h > -depth) & (np.abs(n @ axis) < 0.75)
+        if it > 0 and m.sum() >= 40:  # casca: parede a uma distância parecida do eixo e olhando para fora
+            r0 = float(np.median(lat[m]))
+            outward = np.einsum("ij,ij->i", n, radial) > 0.5 * lat
+            m &= (np.abs(lat - r0) < 0.8) & outward
+        if m.sum() < 40:
+            return None, 1.0
+        nn, a = n[m], area[m]
+        w, vec = np.linalg.eigh((nn * a[:, None]).T @ nn)
+        new = vec[:, 0] * np.sign(vec[:, 0] @ site.up)
+        ratio = float(w[0] / max(w[1], 1e-12))
+        # o centro da casca: média dos pontos da parede projetada no plano do eixo novo
+        pts = cen[m]
+        hh = (pts - c) @ new
+        c = c + ((pts - c) - np.outer(hh, new)).mean(0) * 0.0  # mantém o topo; só o eixo muda
+        if np.degrees(np.arccos(np.clip(new @ axis, -1, 1))) < 0.3:
+            axis = new
+            break
+        axis = new
+    return axis, ratio
+
+
+def _axis_from_wall(scan, site, mid, radius: float = 3.6, depth: float = 4.5, strict: bool = False) -> None:
+    """Eixo pela parede, para topos arredondados, cônicos ou chanfrados (ver _wall_axis)."""
+    axis, ratio = _wall_axis(scan, site, mid, radius, depth)
+    if axis is None or ratio > (0.08 if strict else 0.15):  # as normais não formam um anel
+        return
+    tilt = np.degrees(np.arccos(np.clip(axis @ site.up, -1, 1)))
+    if 8.0 <= tilt <= 40.0:
+        site.axis = axis
+        site.center = mid
 
 
 # ---------------------------------------------------------------- encaixe
 
 _WORKERS = max(1, min(8, (os.cpu_count() or 2) - 1))
 QUICK_DROP = 0.58  # abaixo disso na amostra: não é scanbody
+EXTRA_DROP = float(os.environ.get("SCOPE_EXTRA_DROP", "0.7"))  # o mesmo para as pontas extras
 QUICK_SURE = 0.72  # a partir daqui a amostra já basta (sem olhar a biblioteca toda)
 QUICK_MIN_INLIERS = 0.6  # na triagem rápida os pontas reais passam de ~0,7 e as falsas (dente, gengiva) ficam abaixo de ~0,57
 TIE_RMS = 0.035  # mm: diferença de encaixe abaixo da qual dois formatos são tidos como indistinguíveis no escaneamento
@@ -808,6 +912,7 @@ UNSURE_SPIN = 0.04  # nota de outro giro até isto pior: giro duvidoso
 UNSURE_MODEL = 0.08  # nota de outro modelo (de formato diferente) até isto pior: modelo duvidoso
 NEAR_R = 0.35  # mm de raio
 NEAR_H = 3.0  # mm de altura
+NEAR_TRY = float(os.environ.get("SCOPE_NEAR_TRY", "0.5"))  # triagem entre isto e o corte: testa os vizinhos antes
 SPIN_STARTS = 10  # giros iniciais testados no modelo escolhido (o refino sozinho pode parar num mínimo local)
 
 
@@ -839,11 +944,38 @@ def _polish_spin(pending):
     return out
 
 
+_SHAPE_GROUP: dict = {}  # modelo encaixado no desempate → outros de perfil igual (cópias em outras pastas)
+
+
 def _tie_jobs(site, reg, top, entries) -> list:
     best = top[0]
     have = {str(f.entry.path) for f in top}
-    return [(site, reg, e, _top_aligned(best, e)) for e in _same_shape_candidates(best.entry, entries)
-            if str(e.path) not in have]
+    # a mesma peça em pastas de vários sistemas (às vezes com outra malha) ocuparia todas as vagas: encaixa uma de
+    # cada perfil e, se ela empatar, as do mesmo perfil empatam junto (_SHAPE_GROUP)
+    reps: list = []
+    for e in _same_shape_candidates(best.entry, entries, limit=400):
+        pe = _profile(e)
+        for r in reps:
+            pr = _profile(r)
+            both = (pe[:, 0] > 0) & (pr[:, 0] > 0)
+            if both.sum() >= 8 and float(np.abs(pe[both, 0] - pr[both, 0]).max()) < 0.02:
+                _SHAPE_GROUP.setdefault(str(r.path), set()).add(str(e.path))
+                break
+        else:
+            reps.append(e)
+    cands = [e for e in reps if str(e.path) not in have][:14]
+    return [(site, reg, e, _top_aligned(best, e)) for e in cands]
+
+
+def _mesh_key(e) -> str:
+    """Chave da malha (vértices arredondados + altura da plataforma): cópias idênticas em pastas diferentes."""
+    k = e.__dict__.get("_mesh_key")
+    if k is None:
+        import hashlib
+        v = np.round(np.asarray(e.mesh.vertices, float), 3)
+        k = hashlib.md5(v.tobytes()).hexdigest() + f"|{e.platform_z:.3f}"
+        e.__dict__["_mesh_key"] = k
+    return k
 
 
 def _build_found(site: Site, reg: _Region, top: list, entries: list, all_entries: list, index: int,
@@ -859,9 +991,16 @@ def _build_found(site: Site, reg: _Region, top: list, entries: list, all_entries
     # formato idêntico na parte à vista: a cobertura/inliers mudam com o comprimento enterrado, então só o rms conta
     tied += [f for f in tie_fits if np.isfinite(f.rms) and f.rms <= best.rms + TIE_RMS and f.inliers >= 0.6]
     tied_paths = {str(f.entry.path) for f in tied} | {str(best.entry.path)}
+    for t in list(tied_paths):
+        tied_paths |= _SHAPE_GROUP.get(t, set())
     # perfil à vista praticamente igual (mesma silhueta nos 5 mm de cima): também empata, sem precisar de encaixe
-    tied_paths |= {str(e.path) for e in _same_shape_candidates(best.entry, entries, tol=0.03, limit=200, min_rows=10)}
-    equiv = [e for e in all_entries if str(e.path) in tied_paths]
+    tied_paths |= {str(e.path) for e in _same_shape_candidates(best.entry, entries, tol=0.05, limit=200, min_rows=10)}
+    # a mesma malha copiada em pastas de outros sistemas (mesmo scanbody para conexões diferentes) também empata
+    tied_e = [e for e in all_entries if str(e.path) in tied_paths]
+    sizes = {len(e.mesh.vertices) for e in tied_e}
+    keys = {_mesh_key(e) for e in tied_e}
+    equiv = [e for e in all_entries if str(e.path) in tied_paths
+             or (len(e.mesh.vertices) in sizes and _mesh_key(e) in keys)]
     others = [f for f in top[1:] if f.accepted and f not in tied][:3]
     fnd = Found(index, site, best, others=others, heat_mesh=hm, distances=d, gum_height=gum)
     fnd.equivalents = equiv or [best.entry]
@@ -1017,9 +1156,18 @@ def _identify_site(scan, site, entries, sample, pre, known=(), deep=False):
                         zip(sorted(quick, key=lambda f: str(f.entry.path)),
                             sorted(tilted, key=lambda f: str(f.entry.path)))], key=lambda f: f.rough)
         hint = "both"
-    if quick[0].inliers < QUICK_DROP:
-        return None
+    drop = EXTRA_DROP if site.extra and not deep else QUICK_DROP
     done = {str(e.path) for e in first}
+    if NEAR_TRY <= quick[0].inliers < drop:
+        # no limite: a amostra pode só não ter um parecido (formato raro). Antes de desistir, os de tamanho vizinho
+        refs = [f.entry for f in quick[:4]]
+        near = [e for e in entries if str(e.path) not in done and
+                any(abs(e.radius - r.radius) <= NEAR_R and abs(e.height - r.height) <= NEAR_H for r in refs)]
+        if near:
+            quick = sorted(quick + _chunked(quick_many, near), key=lambda f: f.rough)
+            done |= {str(e.path) for e in near}
+    if quick[0].inliers < drop:
+        return None
     if len(entries) > len(first) and quick[0].inliers < QUICK_SURE:
         rest = [e for e in entries if str(e.path) not in done]
         quick = sorted(quick + _chunked(quick_many, rest), key=lambda f: f.rough)
@@ -1254,12 +1402,26 @@ def _run_sites(scan, sites, entries, sample, pre, say):
                 return i, _identify_site(scan, sites[i], entries, sample, pre, kn)
             finally:
                 _LOCAL.single = False
-        with ThreadPoolExecutor(max(1, _WORKERS)) as ex:
-            for i, r in ex.map(one, rest):
-                done[0] += 1
-                say(f"loading.compare|{min(done[0], n)}|{n}|{len(entries)}")
-                if r is not None:
-                    out[i] = (sites[i], r[0], r[1])
+
+        def run(idx):
+            with ThreadPoolExecutor(max(1, _WORKERS)) as ex:
+                for i, r in ex.map(one, idx):
+                    done[0] += 1
+                    say(f"loading.compare|{min(done[0], n)}|{n}|{len(entries)}")
+                    if r is not None:
+                        out[i] = (sites[i], r[0], r[1])
+        run([i for i in rest if not sites[i].extra])
+        # as pontas extras depois: a que cai em cima de um scanbody já achado é um pedaço dele (não procura de novo)
+        extra = [i for i in rest if sites[i].extra]
+        if extra:
+            placed = [o[1][0] for o in out if o is not None]
+            if placed:
+                from scipy.spatial import cKDTree as _KD
+                surf = _KD(np.vstack([f.entry.samples()[0][::4] @ f.matrix[:3, :3].T + f.matrix[:3, 3]
+                                      for f in placed]))
+                extra = [i for i in extra if surf.query(sites[i].top)[0] > 0.8]
+            done[0] += len([i for i in rest if sites[i].extra]) - len(extra)
+            run(extra)
     # encaixe bem pior que o dos outros pontos da mesma arcada (o ruído do escaneamento é parecido em todos): o
     # modelo certo ficou fora da lista curta. Esses pontos olham a biblioteca toda
     rms = [o[1][0].rms for o in out if o is not None]
