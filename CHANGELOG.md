@@ -1,5 +1,28 @@
 # Changelog
 
+## 0.4.0
+
+**New module: Bar-I**
+* Creates bars for fixed prostheses, on implants or on teeth, in seven guided steps, and gives you two files: the anatomy and the bar.
+* Finds the implants and suggests the margin. You can also draw the margin from scratch and close it with a double click on the first point.
+* The bar updates live with height, taper, edge and axis, with a flat or an organic top.
+* Sculpting brushes with undo and redo, a controlled cement gap, and grooves or dimples for retention.
+* Exports closed STL files, with an optional constructionInfo for the CAM.
+
+**Installing and opening**
+* Scope opens normally even if the tools were installed while it was running as administrator. Tools that became locked are repaired or downloaded again.
+* Files can be dragged onto the window when Scope runs as administrator.
+* The first opening of a tool is faster after a new install, and the loading screen explains a long wait.
+
+**Scanbody swap**
+* The library page accepts folders and ZIP, RAR and 7z files dropped anywhere.
+
+**Occlusal adjustment**
+* The module is now marked as beta.
+
+**Support**
+* A "Buy me a coffee" button on the home screen and on the site, with a Bitcoin QR code for the amount you choose.
+
 ## 0.3.1
 
 **Scanbody swap**

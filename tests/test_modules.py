@@ -42,6 +42,7 @@ def hub(tmp_path, monkeypatch):
     monkeypatch.delenv("SCOPE_DEV", raising=False)
     from scope import modules
     monkeypatch.setattr(modules, "dev_mode", lambda: False)
+    monkeypatch.setattr(modules, "_home", {})
     return out, modules
 
 
@@ -184,3 +185,79 @@ def test_project_modules_are_complete(key):
     hub = set(ns["STR"]["en"])
     assert used <= base | hub, sorted(used - base - hub)
     assert not (base & hub), sorted(base & hub)  # o módulo não redefine textos do hub
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="permissões do Windows")
+def test_a_locked_module_does_not_stop_the_hub_and_is_replaced(hub):
+    """Instalado como administrador por uma versão antiga: a pasta não deixa o usuário comum ler, renomear nem apagar."""
+    _out, modules = hub
+    def icacls(*a):
+        return subprocess.run(["icacls", *map(str, a)], capture_output=True, text=True, errors="ignore").stdout
+    cat = modules.catalog()
+    bite = next(m for m in cat if m.key == "bite")
+    modules.install(bite, cat=cat)
+    first = modules.modules_dir()
+    d = first / "bite"
+    assert "(I)" in icacls(d)  # o que é instalado herda a permissão da pasta dos módulos
+    icacls(d, "/inheritance:r", "/grant:r", "*S-1-5-18:(OI)(CI)F", "*S-1-3-4:(OI)(CI)(RC,WDAC)")
+    try:
+        with pytest.raises(PermissionError):
+            (d / "manifest.json").read_text()
+        modules._home.clear()  # o programa abre de novo
+        assert modules.available() == [] and modules.repair() == ["bite"]
+        assert modules.modules_dir().name == "modules2"
+        modules.install(bite, cat=cat)
+        assert [m.key for m in modules.available()] == ["bite"] and modules.repair() == []
+        modules._home.clear()
+        assert [m.key for m in modules.available()] == ["bite"]
+        # aberto como administrador, a pasta antiga volta a valer e a de reserva sai
+        modules._home.clear(); modules._home[__import__("os").environ["SCOPE_MODULES_DIR"]] = first
+        modules.repair(admin=True)
+        assert "(I)" in icacls(d) and (d / "manifest.json").exists() and not first.with_name("modules2").exists()
+    finally:
+        icacls(d, "/reset", "/T"); icacls(d, "/reset", "/T")
+
+
+def test_a_module_without_its_libraries_is_found(hub):
+    _out, modules = hub
+    import shutil
+    cat = modules.catalog()
+    modules.install(next(m for m in cat if m.key == "bite"), cat=cat)
+    assert modules.broken(cat) == []
+    shutil.rmtree(modules.libs_dir() / "lib-math")
+    assert [m.key for m in modules.broken(cat)] == ["bite"]
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="mensagens do Windows")
+def test_files_dropped_on_an_administrator_window_reach_the_screen(tmp_path):
+    """O Windows manda WM_DROPFILES; a tela recebe o mesmo evento de soltar de sempre, até numa janela filha."""
+    code = r'''
+import ctypes, struct, sys
+from PySide6.QtCore import Qt, QTimer
+from PySide6.QtGui import QCursor
+from PySide6.QtWidgets import QApplication, QVBoxLayout, QWidget
+from scope.gui.admin_drop import AdminDrop
+app = QApplication([]); got = []
+class W(QWidget):
+    def dragEnterEvent(self, e): e.acceptProposedAction()
+    def dropEvent(self, e): got.extend(u.toLocalFile() for u in e.mimeData().urls())
+keep = AdminDrop(app)
+w = W(); w.setAcceptDrops(True); w.resize(500, 400)
+kid = QWidget(); kid.setAttribute(Qt.WA_NativeWindow); QVBoxLayout(w).addWidget(kid)
+w.setWindowFlag(Qt.WindowStaysOnTopHint); w.show()
+def send():
+    app.widgetAt = None
+    import scope.gui.admin_drop as d
+    d.QApplication.widgetAt = staticmethod(lambda p: kid)
+    data = struct.pack("<IiiII", 20, 5, 5, 0, 1) + "C:/a b/lib.rar|C:/x.zip||".replace("|", chr(0)).encode("utf-16-le")
+    k = ctypes.windll.kernel32; k.GlobalAlloc.restype = k.GlobalLock.restype = ctypes.c_void_p
+    k.GlobalLock.argtypes = k.GlobalUnlock.argtypes = [ctypes.c_void_p]
+    h = k.GlobalAlloc(0x42, len(data)); p = k.GlobalLock(h); ctypes.memmove(p, data, len(data)); k.GlobalUnlock(h)
+    style = [ctypes.windll.user32.GetWindowLongW(int(x.winId()), -20) & 0x10 for x in (w, kid)]
+    assert all(style), style
+    ctypes.windll.user32.PostMessageW(ctypes.c_void_p(int(kid.winId())), 0x233, ctypes.c_void_p(h), None)
+QTimer.singleShot(400, send); QTimer.singleShot(1200, app.quit); app.exec()
+print(got); sys.exit(got != ["C:/a b/lib.rar", "C:/x.zip"])
+'''
+    r = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, env={**__import__("os").environ, "PYTHONPATH": str(ROOT / "src")})
+    assert r.returncode == 0, r.stdout + r.stderr

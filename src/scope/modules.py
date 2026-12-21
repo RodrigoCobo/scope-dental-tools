@@ -32,7 +32,6 @@ import json
 import os
 import shutil
 import sys
-import tempfile
 import urllib.request
 import zipfile
 from dataclasses import dataclass, field
@@ -61,6 +60,7 @@ class Module:
     size: int = 0
     kind: str = "module"  # "module" (tela no hub) ou "lib" (pacote de bibliotecas usado por módulos)
     requires: list = field(default_factory=list)  # pacotes de bibliotecas (chaves "lib-...")
+    beta: bool = False  # ainda em teste: etiqueta no canto do cartão
     dev: bool = False  # código no projeto, só no modo de desenvolvimento
 
     def label(self, lang: str) -> str:
@@ -116,6 +116,7 @@ DEV_FILES = {
                  "scope/gui/scanbody_view.py", "scope/gui/area_paint.py", "scope/gui/library_view.py"],
     "bite": ["scope/occlusion.py", "scope/heightmap.py", "scope/distance.py", "scope/analysis.py", "scope/views.py",
              "scope/bite_report.py", "scope/scanbody_strip.py", "scope/gui/bite_view.py"],
+    "implantbar": ["scope/implantbar.py", "scope/construction.py", "scope/gui/implantbar_view.py"],
 }
 
 
@@ -131,7 +132,7 @@ def _dev_modules() -> dict[str, Module]:
     out = {}
     for key in DEV_FILES:
         mf = PROJECT / "modules" / key / "manifest.json"
-        if mf.exists():
+        if _there(mf):
             m = Module.from_json(json.loads(mf.read_text(encoding="utf-8")))
             m.dev = True
             out[key] = m
@@ -153,16 +154,116 @@ def dev_mode() -> bool:
         return False
 
 
+_home: dict[str, Path] = {}  # pasta dos módulos já escolhida nesta execução
+
+
+def _locked(d: Path) -> list[str]:
+    """Módulos e bibliotecas de `d` que este usuário não consegue ler."""
+    out = []
+    for home in (d, d / "_libs"):
+        try:
+            items = [x for x in home.iterdir() if not x.name.startswith((".", "_"))]
+        except OSError:
+            continue
+        for x in items:
+            try:
+                os.listdir(x)
+                with open(x / "manifest.json", "rb"):
+                    pass
+            except PermissionError:
+                out.append(x.name)
+            except OSError:
+                pass
+    return out
+
+
 def modules_dir() -> Path:
+    """Pasta dos módulos. Se nela houver algo que este usuário não pode ler nem apagar (instalado por uma versão antiga
+    aberta como administrador), usa outra ao lado, e o que faltar é baixado de novo (ver `repair`)."""
     base = os.environ.get("SCOPE_MODULES_DIR") or os.environ.get("LOCALAPPDATA") or str(Path.home() / ".scope")
-    d = Path(base) / ("modules" if os.environ.get("SCOPE_MODULES_DIR") else "Scope/modules")
-    d.mkdir(parents=True, exist_ok=True)
-    return d
+    if base not in _home:
+        first = Path(base) / ("modules" if os.environ.get("SCOPE_MODULES_DIR") else "Scope/modules")
+        for d in (first, *(first.with_name(f"modules{k}") for k in range(2, 10))):
+            d.mkdir(parents=True, exist_ok=True)
+            if not _locked(d):
+                break
+        _home[base] = d
+    return _home[base]
 
 
 def _ver(s: str) -> tuple:
     import re
     return tuple(int(n) for n in re.findall(r"\d+", s or "")[:4]) or (0,)
+
+
+def _there(f: Path) -> bool:
+    """O arquivo existe e dá para ler? Sem permissão conta como não estar ali (não pode impedir o Scope de abrir)."""
+    try:
+        with open(f, "rb"):
+            return True
+    except OSError:
+        return False
+
+
+def _workdir() -> Path:
+    """Pasta de trabalho ao lado dos módulos. Não é a temporária do Python: a dele só libera o dono, e o que sai dela
+    leva a trava junto. Instalado como administrador, o módulo ficava ilegível para o usuário comum."""
+    import uuid
+    d = modules_dir() / f".tmp-{uuid.uuid4().hex[:8]}"
+    d.mkdir()
+    return d
+
+
+def _clear(d: Path) -> None:
+    if d.exists():
+        shutil.rmtree(d)
+
+
+def _unlock(d: Path) -> None:
+    """Como administrador: devolve às pastas a permissão da pasta dos módulos, para o usuário comum também as ler."""
+    import subprocess
+    for x in [*d.iterdir(), *((d / "_libs").iterdir() if (d / "_libs").is_dir() else ())]:
+        if x.name.startswith((".", "_")) or not x.is_dir():
+            continue
+        run = lambda *a, x=x: subprocess.run(  # noqa: E731
+            ["icacls", str(x), *a], capture_output=True, text=True, errors="ignore",
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)).stdout
+        if "(I)" not in run():
+            run("/reset", "/T", "/C", "/Q")
+
+
+def repair(admin: bool = False) -> list[str]:
+    """Ao abrir: limpa sobras e devolve os módulos que estavam instalados e este usuário não consegue ler."""
+    d = modules_dir()
+    if admin:
+        try:
+            _unlock(d)
+        except OSError:
+            pass
+    for x in d.glob(".tmp-*"):
+        shutil.rmtree(x, ignore_errors=True)
+    lost, here = [], installed()
+    for old in d.parent.glob("modules*"):
+        if old == d or not old.is_dir():
+            continue
+        try:
+            names = [x.name for x in old.iterdir() if x.is_dir() and not x.name.startswith((".", "_"))]
+        except OSError:
+            continue
+        if old.name < d.name:  # a pasta travada: o que havia nela volta por download
+            lost += [n for n in names if n not in here]
+        else:  # a de reserva: a principal voltou a funcionar
+            shutil.rmtree(old, ignore_errors=True)
+    return lost
+
+
+def broken(cat: list[Module]) -> list[Module]:
+    """Módulos do catálogo que estão instalados mas sem as bibliotecas de que precisam."""
+    here, libs, out = installed(), installed_libs(), []
+    for m in cat:
+        if m.key in here and any(k not in libs for k in _needed_libs(here[m.key], {x.key: x for x in cat if x.kind == "lib"})):
+            out.append(m)
+    return out
 
 
 def libs_dir() -> Path:
@@ -175,7 +276,7 @@ def _read_dir(base: Path) -> dict[str, Module]:
     out = {}
     for d in sorted(base.iterdir()):
         mf = d / "manifest.json"
-        if d.is_dir() and not d.name.startswith((".", "_")) and mf.exists():
+        if d.is_dir() and not d.name.startswith((".", "_")) and _there(mf):
             try:
                 out[d.name] = Module.from_json(json.loads(mf.read_text(encoding="utf-8")))
             except (OSError, ValueError, TypeError):
@@ -235,7 +336,7 @@ def installed() -> dict[str, Module]:
         if d.name.startswith((".", "_")):  # .pending: atualizações da próxima abertura; _libs: bibliotecas
             continue
         mf = d / "manifest.json"
-        if d.is_dir() and mf.exists():
+        if d.is_dir() and _there(mf):
             try:
                 out[d.name] = Module.from_json(json.loads(mf.read_text(encoding="utf-8")))
             except (OSError, ValueError, TypeError):
@@ -306,12 +407,11 @@ def apply_pending() -> list[str]:
     items = [(d, libs_dir() / d.name) for d in sorted((pend / "_libs").iterdir())] if (pend / "_libs").is_dir() else []
     items += [(d, modules_dir() / d.name) for d in sorted(pend.iterdir()) if d.name != "_libs"]
     for d, dest in items:
-        if not (d / "manifest.json").exists():
+        if not _there(d / "manifest.json"):
             shutil.rmtree(d, ignore_errors=True)
             continue
         try:
-            if dest.exists():
-                shutil.rmtree(dest)
+            _clear(dest)
             shutil.move(str(d), str(dest))
             done.append(d.name)
         except OSError:
@@ -329,7 +429,7 @@ def updates(cat: list[Module]) -> dict[str, Module]:
         if here is None or _ver(m.version) <= _ver(here.version):
             continue
         mf = pend / m.key / "manifest.json"
-        if mf.exists():
+        if _there(mf):
             try:
                 if _ver(json.loads(mf.read_text(encoding="utf-8")).get("version", "")) >= _ver(m.version):
                     continue
@@ -365,7 +465,7 @@ def install(m: Module, progress=None, staged: bool = False, cat: list[Module] | 
 def _install_pkg(m: Module, progress=None, staged: bool = False) -> Module:
     is_lib = m.kind == "lib"
     allowed = "site/" if is_lib else "scope/"
-    tmp = Path(tempfile.mkdtemp(prefix="scope_module_"))
+    tmp = _workdir()
     try:
         pkg = tmp / f"{m.key}.zip"
         _fetch(m.url, pkg, progress)
@@ -388,8 +488,7 @@ def _install_pkg(m: Module, progress=None, staged: bool = False) -> Module:
         home = "_libs/" if is_lib else ""
         dest = modules_dir() / (f".pending/{home}{m.key}" if staged else f"{home}{m.key}")
         dest.parent.mkdir(parents=True, exist_ok=True)
-        if dest.exists():
-            shutil.rmtree(dest)
+        _clear(dest)
         shutil.move(str(out), str(dest))
         return Module.from_json(man)
     finally:
@@ -398,8 +497,7 @@ def _install_pkg(m: Module, progress=None, staged: bool = False) -> Module:
 
 def uninstall(key: str) -> None:
     for d in (modules_dir() / key, modules_dir() / ".pending" / key):
-        if d.exists():
-            shutil.rmtree(d)
+        _clear(d)
     prune_libs()
 
 

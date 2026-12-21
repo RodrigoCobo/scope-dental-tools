@@ -1,6 +1,6 @@
 """Scope: análise local de contatos oclusais entre duas arcadas dentárias escaneadas."""
 
-__version__ = "0.3.1"
+__version__ = "0.4.0"
 
 
 def _module_paths(pkg: str, path: list) -> None:

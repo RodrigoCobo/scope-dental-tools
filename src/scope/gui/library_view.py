@@ -122,6 +122,7 @@ class LibraryView(QWidget):
     def __init__(self, parent=None):
         super().__init__(parent)
         self.setObjectName("page")
+        self.setAcceptDrops(True)  # pasta, .zip, .rar ou .7z em qualquer ponto da tela, também na aba online
         self.settings = QSettings("Scope", "Scope")
         self._task = self._thread = None
         self._busy = False
@@ -343,6 +344,13 @@ class LibraryView(QWidget):
         f, _ = QFileDialog.getOpenFileName(self, t("libs.pickfile"), "", f"{t('libs.pickfile')} ({exts})")
         if f:
             self.install_paths([f])
+
+    def dragEnterEvent(self, e):
+        if e.mimeData().hasUrls() and not self._busy:
+            e.acceptProposedAction()
+
+    def dropEvent(self, e):
+        self.install_paths([u.toLocalFile() for u in e.mimeData().urls()])
 
     def install_paths(self, paths, replace=None):
         paths = [p for p in paths if p]

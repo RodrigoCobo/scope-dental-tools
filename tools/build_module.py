@@ -33,6 +33,7 @@ LIBS = {
     "lib-3d": {"version": "1.0.0", "roots": ["pyvista", "pyvistaqt", "vtk", "matplotlib", "qtpy"],
                "requires": ["lib-math"], "name": {"pt": "Visualização 3D", "en": "3D view"}},
 }
+BUILD = "r2"  # mesmo conteúdo empacotado de outro jeito: muda o nome do arquivo, sem quem já instalou baixar de novo
 HUB_DISTS = {"pyside6", "pyside6-essentials", "pyside6-addons", "shiboken6", "pip", "setuptools", "wheel"}
 
 
@@ -63,6 +64,21 @@ def _dist_closure(roots: list[str]) -> list:
     return list(out.values())
 
 
+def _compiled(src: Path, rel: str) -> bytes | None:
+    """Bytecode sem conferência de data (a data muda ao extrair o pacote). Vale para o mesmo Python do executável."""
+    import importlib._bootstrap_external as ext
+    from importlib.util import source_hash
+    import warnings
+    data = src.read_bytes()
+    try:
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            code = compile(data, rel, "exec", dont_inherit=True, optimize=0)
+        return bytes(ext._code_to_hash_pyc(code, source_hash(data), False))
+    except (SyntaxError, ValueError):
+        return None
+
+
 def build_libs(out: Path) -> list[Path]:
     out.mkdir(parents=True, exist_ok=True)
     taken: set[str] = set()
@@ -72,7 +88,7 @@ def build_libs(out: Path) -> list[Path]:
         taken.update(_norm(d.metadata["Name"]) for d in dists)
         man = {"key": key, "kind": "lib", "version": spec["version"], "requires": spec["requires"],
                "name": spec["name"], "dists": sorted(f"{d.metadata['Name']}=={d.version}" for d in dists)}
-        pkg = out / f"{key}-{spec['version']}.zip"
+        pkg = out / f"{key}-{spec['version']}-{BUILD}.zip"
         with zipfile.ZipFile(pkg, "w", zipfile.ZIP_DEFLATED, compresslevel=6) as z:
             z.writestr("manifest.json", json.dumps(man, ensure_ascii=False, indent=1))
             seen = set()
@@ -86,6 +102,12 @@ def build_libs(out: Path) -> list[Path]:
                         continue
                     seen.add(rel)
                     z.write(src, "site/" + rel)
+                    if rel.endswith(".py"):  # já compilado: a primeira abertura não compila milhares de arquivos
+                        head, _, name = rel.rpartition("/")
+                        pyc = _compiled(src, rel)
+                        if pyc:
+                            tag = sys.implementation.cache_tag
+                            z.writestr(f"site/{head + '/' if head else ''}__pycache__/{name[:-3]}.{tag}.pyc", pyc)
         pkgs.append(pkg)
         print(key, len(dists), "bibliotecas", f"{pkg.stat().st_size / 1e6:.1f} MB")
     return pkgs
@@ -108,7 +130,7 @@ def write_catalog(out: Path) -> Path:
         with zipfile.ZipFile(pkg) as z:
             man = json.loads(z.read("manifest.json").decode("utf-8"))
         data = pkg.read_bytes()
-        info = {k: man[k] for k in ("key", "kind", "version", "icon", "min_scope", "name", "desc", "requires")
+        info = {k: man[k] for k in ("key", "kind", "version", "icon", "min_scope", "name", "desc", "requires", "beta")
                 if k in man}
         entry = dict(info, url=pkg.name, sha256=hashlib.sha256(data).hexdigest(), size=len(data))
         box = libs if man.get("kind") == "lib" else mods

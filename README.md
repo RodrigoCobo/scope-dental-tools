@@ -48,7 +48,7 @@ Drop in an intraoral scan and Scope finds every scanbody on the arch, identifies
 4. Review the detected scanbodies, fix any marked “check this one”.
 5. Pick the new scanbody and save the arch.
 
-### 🦷 Occlusal Adjustment &nbsp;<sub>✅ Available now</sub>
+### 🦷 Occlusal Adjustment &nbsp;<sub>✅ Available now · 🧪 Beta</sub>
 
 Open the upper and lower scans and Scope seats the lower arch in occlusion with the upper, showing where the teeth touch.
 
@@ -56,6 +56,16 @@ Open the upper and lower scans and Scope seats the lower arch in occlusion with 
 * **Scanbodies left out**: scanbodies are found by their shape and do not hold the bite open
 * **Before and after**: compare the starting position with the fitted bite, and hold a button to see the original
 * **PDF report and export**: a one page report in your language and both arches saved in the new position
+
+### 🦷 Bar-I &nbsp;<sub>✅ Available now</sub>
+
+Creates bars for fixed prostheses, on implants or on teeth, and gives you two files: the anatomy and the bar.
+
+* **Guided steps**: finds the implants and suggests the margin, and you can adjust everything or draw it from scratch
+* **Live preview**: the bar follows every change in height, taper, edge and axis, and shows in color where the wall gets thin
+* **Sculpting**: brushes to add, remove and smooth material, with undo and redo
+* **Fit and retention**: controlled cement gap, grooves or dimples on the bar, and a check that the overlay comes off freely
+* **Export**: closed STL files of the bar and the overlay, with an optional constructionInfo for the CAM
 
 ### 🧭 Coming next
 
@@ -108,7 +118,7 @@ Arraste um escaneamento intraoral e o Scope encontra todos os scanbodies da arca
 4. Revise os scanbodies detectados, corrija os marcados com “confira este”.
 5. Escolha o novo scanbody e salve a arcada.
 
-### 🦷 Ajuste oclusal &nbsp;<sub>✅ Disponível agora</sub>
+### 🦷 Ajuste oclusal &nbsp;<sub>✅ Disponível agora · 🧪 Beta</sub>
 
 Abra os escaneamentos superior e inferior e o Scope encaixa a inferior em oclusão com a superior, mostrando onde os dentes se tocam.
 
@@ -116,6 +126,16 @@ Abra os escaneamentos superior e inferior e o Scope encaixa a inferior em oclus�
 * **Scanbodies fora do cálculo**: os scanbodies são reconhecidos pela forma e não deixam a mordida aberta
 * **Antes e depois**: compare a posição inicial com o encaixe, e segure um botão para ver o original
 * **Relatório em PDF e exportação**: relatório de uma página no seu idioma e as duas arcadas salvas na nova posição
+
+### 🦷 Bar-I &nbsp;<sub>✅ Disponível agora</sub>
+
+Cria barras para próteses fixas, sobre implantes ou sobre dentes, e gera dois arquivos: a anatomia e a barra.
+
+* **Passo a passo**: encontra os implantes e sugere a margem, e você ajusta tudo ou desenha do zero
+* **Prévia ao vivo**: a barra acompanha cada mudança de altura, inclinação, borda e eixo, e mostra em cores onde a parede fica fina
+* **Modelagem**: pincéis para adicionar, tirar e alisar material, com desfazer e refazer
+* **Encaixe e retenção**: espaço de cimento controlado, ranhuras ou bolinhas na barra, e conferência de que a supraestrutura sai sem prender
+* **Exportação**: STL fechados da barra e da supraestrutura, com constructionInfo opcional para o CAM
 
 ### 🧭 Em breve
 
@@ -168,7 +188,7 @@ Arraste uma digitalização intraoral e o Scope encontra todos os scanbodies da 
 4. Reveja os scanbodies detetados, corrija os marcados com “verifique este”.
 5. Escolha o novo scanbody e guarde a arcada.
 
-### 🦷 Ajuste oclusal &nbsp;<sub>✅ Disponível agora</sub>
+### 🦷 Ajuste oclusal &nbsp;<sub>✅ Disponível agora · 🧪 Beta</sub>
 
 Abra as digitalizações superior e inferior e o Scope encaixa a inferior em oclusão com a superior, mostrando onde os dentes se tocam.
 
@@ -176,6 +196,16 @@ Abra as digitalizações superior e inferior e o Scope encaixa a inferior em ocl
 * **Scanbodies fora do cálculo**: os scanbodies são reconhecidos pela forma e não deixam a mordida aberta
 * **Antes e depois**: compare a posição inicial com o encaixe, e mantenha um botão premido para ver o original
 * **Relatório em PDF e exportação**: relatório de uma página no seu idioma e as duas arcadas guardadas na nova posição
+
+### 🦷 Bar-I &nbsp;<sub>✅ Disponível agora</sub>
+
+Cria barras para próteses fixas, sobre implantes ou sobre dentes, e gera dois ficheiros: a anatomia e a barra.
+
+* **Passo a passo**: encontra os implantes e sugere a margem, e pode ajustar tudo ou desenhar do zero
+* **Pré visualização em direto**: a barra acompanha cada alteração de altura, inclinação, bordo e eixo, e mostra a cores onde a parede fica fina
+* **Modelação**: pincéis para adicionar, retirar e alisar material, com anular e refazer
+* **Encaixe e retenção**: espaço de cimento controlado, ranhuras ou bolinhas na barra, e verificação de que a supraestrutura sai sem prender
+* **Exportação**: STL fechados da barra e da supraestrutura, com constructionInfo opcional para o CAM
 
 ### 🧭 Brevemente
 
@@ -228,7 +258,7 @@ Arrastre un escaneo intraoral y Scope encuentra todos los scanbodies de la arcad
 4. Revise los scanbodies detectados y corrija los marcados con «revise este».
 5. Elija el nuevo scanbody y guarde la arcada.
 
-### 🦷 Ajuste oclusal &nbsp;<sub>✅ Disponible ahora</sub>
+### 🦷 Ajuste oclusal &nbsp;<sub>✅ Disponible ahora · 🧪 Beta</sub>
 
 Abra los escaneos superior e inferior y Scope encaja la inferior en oclusión con la superior, mostrando dónde se tocan los dientes.
 
@@ -236,6 +266,16 @@ Abra los escaneos superior e inferior y Scope encaja la inferior en oclusión co
 * **Scanbodies fuera del cálculo**: los scanbodies se reconocen por su forma y no dejan la mordida abierta
 * **Antes y después**: compare la posición inicial con el encaje, y mantenga un botón pulsado para ver el original
 * **Informe en PDF y exportación**: informe de una página en su idioma y las dos arcadas guardadas en la nueva posición
+
+### 🦷 Bar-I &nbsp;<sub>✅ Disponible ahora</sub>
+
+Crea barras para prótesis fijas, sobre implantes o sobre dientes, y genera dos archivos: la anatomía y la barra.
+
+* **Paso a paso**: encuentra los implantes y sugiere el margen, y usted ajusta todo o lo dibuja desde cero
+* **Vista previa en vivo**: la barra sigue cada cambio de altura, inclinación, borde y eje, y muestra en color dónde la pared queda fina
+* **Modelado**: pinceles para añadir, quitar y alisar material, con deshacer y rehacer
+* **Ajuste y retención**: espacio de cemento controlado, ranuras u hoyuelos en la barra, y comprobación de que la supraestructura sale sin trabarse
+* **Exportación**: STL cerrados de la barra y la supraestructura, con constructionInfo opcional para el CAM
 
 ### 🧭 Próximamente
 
@@ -288,7 +328,7 @@ Déposez une empreinte intra orale : Scope trouve tous les scanbodies de l'arcad
 4. Vérifiez les scanbodies détectés, corrigez ceux marqués « à vérifier ».
 5. Choisissez le nouveau scanbody et enregistrez l'arcade.
 
-### 🦷 Ajustement occlusal &nbsp;<sub>✅ Disponible</sub>
+### 🦷 Ajustement occlusal &nbsp;<sub>✅ Disponible · 🧪 Beta</sub>
 
 Ouvrez les empreintes supérieure et inférieure : Scope place l'arcade inférieure en occlusion avec la supérieure et montre où les dents se touchent.
 
@@ -296,6 +336,16 @@ Ouvrez les empreintes supérieure et inférieure : Scope place l'arcade inférie
 * **Scanbodies écartés du calcul**: les scanbodies sont reconnus à leur forme et ne gardent pas l'occlusion ouverte
 * **Avant et après**: comparez la position de départ avec l'occlusion trouvée, et maintenez un bouton pour revoir l'original
 * **Rapport PDF et export**: un rapport d'une page dans votre langue et les deux arcades enregistrées dans la nouvelle position
+
+### 🦷 Bar-I &nbsp;<sub>✅ Disponible</sub>
+
+Crée des barres pour prothèses fixes, sur implants ou sur dents, et génère deux fichiers : l'anatomie et la barre.
+
+* **Étapes guidées**: trouve les implants et propose la limite, que vous pouvez ajuster ou dessiner entièrement
+* **Aperçu en direct**: la barre suit chaque changement de hauteur, d'inclinaison, de bord et d'axe, et montre en couleur où la paroi devient fine
+* **Modelage**: pinceaux pour ajouter, retirer et lisser la matière, avec annuler et rétablir
+* **Ajustage et rétention**: espace de ciment maîtrisé, rainures ou alvéoles sur la barre, et contrôle du retrait libre de la suprastructure
+* **Export**: fichiers STL fermés de la barre et de la suprastructure, avec constructionInfo facultatif pour la FAO
 
 ### 🧭 Bientôt
 
@@ -348,7 +398,7 @@ Ziehen Sie einen Intraoralscan hinein: Scope findet alle Scanbodies im Kiefer, e
 4. Prüfen Sie die erkannten Scanbodies, korrigieren Sie die mit „bitte prüfen“ markierten.
 5. Wählen Sie den neuen Scanbody und speichern Sie den Kiefer.
 
-### 🦷 Okklusionsanpassung &nbsp;<sub>✅ Jetzt verfügbar</sub>
+### 🦷 Okklusionsanpassung &nbsp;<sub>✅ Jetzt verfügbar · 🧪 Beta</sub>
 
 Öffnen Sie den Oberkieferscan und den Unterkieferscan, und Scope setzt den Unterkiefer in Okklusion zum Oberkiefer und zeigt, wo sich die Zähne berühren.
 
@@ -356,6 +406,16 @@ Ziehen Sie einen Intraoralscan hinein: Scope findet alle Scanbodies im Kiefer, e
 * **Scanbodies ausgeklammert**: Scanbodies werden an ihrer Form erkannt und halten den Biss nicht offen
 * **Vorher und nachher**: vergleichen Sie die Ausgangslage mit dem Biss, und halten Sie eine Taste gedrückt, um das Original zu sehen
 * **PDF Bericht und Export**: ein einseitiger Bericht in Ihrer Sprache und beide Kiefer in der neuen Lage gespeichert
+
+### 🦷 Bar-I &nbsp;<sub>✅ Jetzt verfügbar</sub>
+
+Erstellt Stege für festsitzende Prothesen, auf Implantaten oder Zähnen, und liefert zwei Dateien: Anatomie und Steg.
+
+* **Geführte Schritte**: findet die Implantate und schlägt die Randlinie vor; alles lässt sich anpassen oder neu zeichnen
+* **Live Vorschau**: der Steg folgt jeder Änderung von Höhe, Neigung, Rand und Achse und zeigt farbig, wo die Wand dünn wird
+* **Modellieren**: Pinsel zum Auftragen, Abtragen und Glätten, mit Rückgängig und Wiederholen
+* **Passung und Retention**: definierter Zementspalt, Rillen oder Mulden am Steg und Prüfung, dass sich die Suprastruktur frei abheben lässt
+* **Export**: geschlossene STL Dateien von Steg und Suprastruktur, optional mit constructionInfo für das CAM
 
 ### 🧭 Demnächst
 
@@ -408,7 +468,7 @@ Trascina una scansione intraorale: Scope trova tutti gli scanbody dell'arcata, r
 4. Controlla gli scanbody rilevati e correggi quelli segnati «da verificare».
 5. Scegli il nuovo scanbody e salva l'arcata.
 
-### 🦷 Regolazione occlusale &nbsp;<sub>✅ Disponibile ora</sub>
+### 🦷 Regolazione occlusale &nbsp;<sub>✅ Disponibile ora · 🧪 Beta</sub>
 
 Apri le scansioni superiore e inferiore e Scope porta l'arcata inferiore in occlusione con la superiore, mostrando dove si toccano i denti.
 
@@ -416,6 +476,16 @@ Apri le scansioni superiore e inferiore e Scope porta l'arcata inferiore in occl
 * **Scanbody esclusi dal calcolo**: gli scanbody vengono riconosciuti dalla forma e non tengono aperto il morso
 * **Prima e dopo**: confronta la posizione iniziale con il morso trovato, e tieni premuto un pulsante per vedere l'originale
 * **Report PDF ed esportazione**: un report di una pagina nella tua lingua e le due arcate salvate nella nuova posizione
+
+### 🦷 Bar-I &nbsp;<sub>✅ Disponibile ora</sub>
+
+Crea barre per protesi fisse, su impianti o su denti, e genera due file: l'anatomia e la barra.
+
+* **Passo dopo passo**: trova gli impianti e propone il margine, e puoi regolare tutto o disegnarlo da zero
+* **Anteprima dal vivo**: la barra segue ogni modifica di altezza, inclinazione, bordo e asse, e mostra a colori dove la parete diventa sottile
+* **Modellazione**: pennelli per aggiungere, togliere e lisciare materiale, con annulla e ripeti
+* **Accoppiamento e ritenzione**: spazio cemento controllato, scanalature o fossette sulla barra, e verifica che la sovrastruttura esca liberamente
+* **Esportazione**: STL chiusi di barra e sovrastruttura, con constructionInfo facoltativo per il CAM
 
 ### 🧭 In arrivo
 
@@ -468,7 +538,7 @@ Scope это программа, которая объединяет в одно
 4. Проверьте найденные сканбоди и исправьте отмеченные «проверьте».
 5. Выберите новый сканбоди и сохраните дугу.
 
-### 🦷 Окклюзионная коррекция &nbsp;<sub>✅ Уже доступно</sub>
+### 🦷 Окклюзионная коррекция &nbsp;<sub>✅ Уже доступно · 🧪 Beta</sub>
 
 Откройте сканы верхней и нижней челюсти, и Scope поставит нижнюю в окклюзию с верхней, показав, где соприкасаются зубы.
 
@@ -476,6 +546,16 @@ Scope это программа, которая объединяет в одно
 * **Сканбоди не мешают**: сканбоди распознаются по форме и не оставляют прикус открытым
 * **До и после**: сравните исходное положение с прикусом и удерживайте кнопку, чтобы увидеть оригинал
 * **Отчёт PDF и экспорт**: одностраничный отчёт на вашем языке и обе челюсти, сохранённые в новом положении
+
+### 🦷 Bar-I &nbsp;<sub>✅ Уже доступно</sub>
+
+Создаёт балки для несъёмных протезов на имплантатах или зубах и выдаёт два файла: анатомию и балку.
+
+* **Пошаговая работа**: находит имплантаты и предлагает границу, всё можно изменить или нарисовать заново
+* **Живой просмотр**: балка следует за каждым изменением высоты, наклона, края и оси и показывает цветом, где стенка тонкая
+* **Моделирование**: кисти для добавления, удаления и сглаживания материала, с отменой и повтором
+* **Посадка и ретенция**: заданный зазор для цемента, бороздки или лунки на балке и проверка свободного снятия супраструктуры
+* **Экспорт**: замкнутые STL балки и супраструктуры, при желании с файлом constructionInfo для CAM
 
 ### 🧭 Скоро
 
@@ -528,7 +608,7 @@ Scope це програма, яка об'єднує в одному місці �
 4. Перевірте знайдені сканбоді та виправте позначені «перевірте».
 5. Виберіть новий сканбоді та збережіть дугу.
 
-### 🦷 Оклюзійна корекція &nbsp;<sub>✅ Уже доступно</sub>
+### 🦷 Оклюзійна корекція &nbsp;<sub>✅ Уже доступно · 🧪 Beta</sub>
 
 Відкрийте скани верхньої та нижньої щелепи, і Scope поставить нижню в оклюзію з верхньою, показавши, де торкаються зуби.
 
@@ -536,6 +616,16 @@ Scope це програма, яка об'єднує в одному місці �
 * **Сканбоді не заважають**: сканбоді розпізнаються за формою й не залишають прикус відкритим
 * **До і після**: порівняйте початкове положення з прикусом і утримуйте кнопку, щоб побачити оригінал
 * **Звіт PDF та експорт**: односторінковий звіт вашою мовою та обидві щелепи, збережені в новому положенні
+
+### 🦷 Bar-I &nbsp;<sub>✅ Уже доступно</sub>
+
+Створює балки для незнімних протезів на імплантатах або зубах і видає два файли: анатомію та балку.
+
+* **Крок за кроком**: знаходить імплантати й пропонує межу, усе можна змінити або намалювати заново
+* **Живий перегляд**: балка реагує на кожну зміну висоти, нахилу, краю та осі й показує кольором, де стінка тонка
+* **Моделювання**: пензлі для додавання, видалення та згладжування матеріалу, зі скасуванням і повтором
+* **Посадка та ретенція**: заданий зазор для цементу, борозенки або лунки на балці та перевірка вільного зняття супраструктури
+* **Експорт**: замкнені STL балки та супраструктури, за бажанням із файлом constructionInfo для CAM
 
 ### 🧭 Незабаром
 
@@ -588,7 +678,7 @@ Scope 是一款将技工室和诊所所需的辅助工具集中在一处的软�
 4. 检查识别出的扫描杆，修正标记为“请检查”的项目。
 5. 选择新的扫描杆并保存牙弓。
 
-### 🦷 咬合调整 &nbsp;<sub>✅ 现已推出</sub>
+### 🦷 咬合调整 &nbsp;<sub>✅ 现已推出 · 🧪 Beta</sub>
 
 打开上颌和下颌扫描，Scope 会将下颌与上颌对齐到咬合位置，并显示牙齿的接触部位。
 
@@ -596,6 +686,16 @@ Scope 是一款将技工室和诊所所需的辅助工具集中在一处的软�
 * **排除扫描杆**: 按形状识别扫描杆，不会让咬合保持张开
 * **前后对比**: 将初始位置与对齐结果对比，按住按钮即可查看原始位置
 * **PDF 报告与导出**: 以您的语言生成一页报告，并将两个牙弓保存在新位置
+
+### 🦷 Bar-I &nbsp;<sub>✅ 现已推出</sub>
+
+为固定修复体制作支撑杆（种植体或天然牙支持），并生成两个文件：解剖外形和杆。
+
+* **分步引导**: 自动找到种植体并建议边缘线，所有内容均可调整或从头绘制
+* **实时预览**: 杆随高度、倾斜度、边缘和轴向的每次更改而变化，并用颜色显示壁过薄的位置
+* **雕刻**: 用于添加、去除和平滑材料的笔刷，支持撤销和重做
+* **就位与固位**: 可控的粘接间隙、杆上的沟槽或凹点，并检查上部结构能否顺利取下
+* **导出**: 杆和上部结构的封闭 STL 文件，可选附带用于 CAM 的 constructionInfo
 
 ### 🧭 即将推出
 
@@ -648,7 +748,7 @@ Scope は、歯科技工所とクリニックのための補助ツールをひ�
 4. 検出されたスキャンボディを確認し、「要確認」の付いたものを修正します。
 5. 新しいスキャンボディを選び、歯列を保存します。
 
-### 🦷 咬合調整 &nbsp;<sub>✅ 利用可能</sub>
+### 🦷 咬合調整 &nbsp;<sub>✅ 利用可能 · 🧪 Beta</sub>
 
 上顎と下顎のスキャンを開くと、Scope が下顎を上顎と咬合位に合わせ、歯が接触する場所を表示します。
 
@@ -656,6 +756,16 @@ Scope は、歯科技工所とクリニックのための補助ツールをひ�
 * **スキャンボディを除外**: スキャンボディを形状で認識し、咬合が開いたままになりません
 * **前後の比較**: 開始位置と合わせた咬合を比較し、ボタンを押している間は元の位置を表示します
 * **PDF レポートと書き出し**: お使いの言語で 1 ページのレポートを作成し、両方の歯列を新しい位置で保存します
+
+### 🦷 Bar-I &nbsp;<sub>✅ 利用可能</sub>
+
+インプラントまたは歯に支持される固定性補綴物のバーを作成し、解剖学的形態とバーの 2 つのファイルを出力します。
+
+* **段階的な操作**: インプラントを検出してマージンを提案し、すべて調整または一から描画できます
+* **リアルタイム表示**: 高さ、傾斜、縁、軸の変更にバーが追従し、壁が薄い場所を色で示します
+* **造形**: 材料の追加、削除、平滑化のブラシ。元に戻す、やり直しに対応
+* **適合と維持**: セメントスペースの設定、バーの溝やくぼみ、上部構造が引っかからずに外れるかの確認
+* **書き出し**: バーと上部構造の閉じた STL。CAM 用の constructionInfo も任意で出力
 
 ### 🧭 今後の予定
 
@@ -708,7 +818,7 @@ Scope는 치과 기공소와 치과를 위한 보조 도구를 한곳에 모은 
 4. 검출된 스캔바디를 검토하고 “확인 필요”로 표시된 것을 수정합니다.
 5. 새 스캔바디를 선택하고 악궁을 저장합니다.
 
-### 🦷 교합 조정 &nbsp;<sub>✅ 지금 사용 가능</sub>
+### 🦷 교합 조정 &nbsp;<sub>✅ 지금 사용 가능 · 🧪 Beta</sub>
 
 상악과 하악 스캔을 열면 Scope가 하악을 상악과 교합 위치로 맞추고 치아가 닿는 곳을 보여 줍니다.
 
@@ -716,6 +826,16 @@ Scope는 치과 기공소와 치과를 위한 보조 도구를 한곳에 모은 
 * **스캔바디 제외**: 스캔바디를 형태로 인식하여 교합이 벌어진 채로 남지 않습니다
 * **전후 비교**: 시작 위치와 맞춘 교합을 비교하고, 버튼을 누르고 있으면 원래 위치를 봅니다
 * **PDF 보고서와 내보내기**: 사용자 언어로 된 한 페이지 보고서와 새 위치로 저장된 두 악궁
+
+### 🦷 Bar-I &nbsp;<sub>✅ 지금 사용 가능</sub>
+
+임플란트 또는 치아 지지 고정성 보철물용 바를 만들고, 해부학적 형태와 바의 두 파일을 생성합니다.
+
+* **단계별 안내**: 임플란트를 찾고 마진을 제안하며, 모두 조정하거나 처음부터 그릴 수 있습니다
+* **실시간 미리보기**: 높이, 기울기, 가장자리, 축을 바꿀 때마다 바가 따라 바뀌고 벽이 얇은 곳을 색으로 표시합니다
+* **조형**: 재료를 더하고 빼고 매끄럽게 하는 브러시, 실행 취소와 다시 실행 지원
+* **적합과 유지**: 시멘트 간격 설정, 바의 홈 또는 오목점, 상부 구조가 걸리지 않고 빠지는지 확인
+* **내보내기**: 바와 상부 구조의 닫힌 STL, CAM용 constructionInfo 선택 가능
 
 ### 🧭 예정
 
@@ -738,7 +858,7 @@ Scope는 치과 기공소와 치과를 위한 보조 도구를 한곳에 모은 
 <summary><b>🛠 Source code / build</b></summary>
 <br>
 
-This repository holds the source code of the Scope hub and of its modules (scanbody swap and occlusal adjustment).
+This repository holds the source code of the Scope hub and of its modules (scanbody swap, occlusal adjustment and Bar-I).
 
 ```
 python -m venv .venv
@@ -746,7 +866,7 @@ python -m venv .venv
 .venv\Scripts\scope-scanbody
 ```
 
-Module packages and the shared libraries: `python tools/build_module.py libs|scanbody|bite --out build/modules`
+Module packages and the shared libraries: `python tools/build_module.py libs|scanbody|bite|implantbar --out build/modules`
 
 Installer (needs Inno Setup 6): `powershell -ExecutionPolicy Bypass -File packaging\installer\build.ps1`
 

@@ -15,7 +15,7 @@ from PySide6.QtWidgets import (
 
 from .. import i18n, modules
 from ..i18n import LANGUAGES, t
-from . import theme
+from . import admin_drop, theme
 from .flags import flag_icon
 from .icons import icon, logo_pixmap, pixmap
 
@@ -72,8 +72,13 @@ class _Tile(QFrame):
         lay.addWidget(d, 1)
         self.note = QLabel(""); self.note.setWordWrap(True); self.note.hide()
         self.note.setStyleSheet(f"color: {theme.ACCENT_HOVER}; font-size: 9pt; font-weight: 600; background: transparent;")
-        lay.addWidget(self.note)
-        for w in (box, ttl, d, self.note):
+        self.badge = QLabel("BETA"); self.badge.hide()
+        self.badge.setStyleSheet("color: #f2b84b; background: rgba(242,184,75,0.14); border: 1px solid rgba(242,184,75,0.40);"
+                                 " border-radius: 8px; padding: 2px 9px; font-size: 8pt; font-weight: 700;")
+        low = QHBoxLayout(); low.addWidget(self.note, 1); low.addStretch(0)
+        low.addWidget(self.badge, 0, Qt.AlignRight | Qt.AlignBottom)
+        lay.addLayout(low)
+        for w in (box, ttl, d, self.note, self.badge):
             w.setAttribute(Qt.WA_TransparentForMouseEvents)
 
     def add_button(self, text, icon_name, primary=False, tip=""):
@@ -125,6 +130,7 @@ class MainWindow(QMainWindow):
         self._catalog = None  # módulos do catálogo (GitHub); None enquanto não chegou
         self._downloading = None
         self._staged: set[str] = set()  # atualizações baixadas que entram na próxima abertura
+        self._lost = modules.repair(admin_drop.is_admin())  # módulos que este usuário não consegue ler: baixam de novo
         modules.apply_pending()  # antes de carregar qualquer módulo
         # As vistas 3D usam QOpenGLWidget. O primeiro que entra numa janela já aberta obriga o Qt a destruir a
         # janela e criar outra (ela some e reaparece). Com um QOpenGLWidget escondido desde o início, a janela já
@@ -207,11 +213,16 @@ class MainWindow(QMainWindow):
         lb = QLabel(base); lb.setAlignment(Qt.AlignCenter)
         lb.setStyleSheet(f"color: {theme.MUTED}; font-size: 12pt; font-weight: 600;")
         lay.addWidget(lb); lay.addStretch()
-        step = [0]
+        more, step = QLabel(t("app.loading.first")), [0]
+        more.setAlignment(Qt.AlignCenter); more.setStyleSheet(f"color: {theme.MUTED};"); more.setWordWrap(True)
+        q = more.sizePolicy(); q.setRetainSizeWhenHidden(True); more.setSizePolicy(q); more.hide()
+        lay.insertWidget(2, more)
 
         def tick():
-            step[0] = (step[0] + 1) % 4
-            lb.setText(base + "." * step[0])
+            step[0] += 1
+            lb.setText(base + "." * (step[0] % 4))
+            if step[0] == 15:  # demorou 6 s: diz por quê
+                more.show()
         tm = QTimer(w); tm.timeout.connect(tick)
         tm.start(400)
         return w
@@ -453,6 +464,41 @@ class MainWindow(QMainWindow):
     def _got_catalog(self, cat):
         self._catalog = cat
         self._refresh_home()
+        self._mend()
+
+    def _mend(self):
+        """Baixa de novo, sem perguntar, o que estava instalado e se perdeu (ver `modules.repair`)."""
+        import threading
+        cat = self._catalog or []
+        if modules.dev_mode() or self._downloading:
+            return
+        todo = [m for m in cat if m.kind == "module" and m.key in self._lost]
+        todo += [m for m in modules.broken(cat) if m not in todo]
+        self._lost = []
+        if not todo:
+            return
+        self._downloading = todo[0].key
+
+        class _Sig(QObject):
+            done = Signal()
+        sig = _Sig(self); self._mend_sig = sig
+
+        def done():
+            self._downloading = None
+            self._rebuild_with_modules()
+        sig.done.connect(done)
+
+        def work():
+            for m in todo:
+                try:
+                    modules.install(m, cat=cat)
+                except Exception:  # noqa: BLE001  (sem rede: o cartão continua oferecendo baixar)
+                    pass
+            try:
+                sig.done.emit()
+            except RuntimeError:
+                pass
+        threading.Thread(target=work, daemon=True).start()
 
     def _refresh_home(self):
         """Refaz só o início (as telas abertas dos módulos continuam como estão)."""
@@ -552,6 +598,7 @@ class MainWindow(QMainWindow):
         tiles = []
         for i, (m, pg) in enumerate(pages):
             c = _Tile(pg.icon, pg.title(lang), pg.desc(lang))
+            c.badge.setVisible(m.beta)
             c.clicked.connect(lambda k=FIRST + i: self.go(k))
             if not m.dev:
                 first = pg.key == m.page_list()[0].key
@@ -574,6 +621,7 @@ class MainWindow(QMainWindow):
             if m.key in have:
                 continue
             c = _Tile(m.icon, m.label(lang), m.text(lang), enabled=False)
+            c.badge.setVisible(m.beta)
             c.download_button = c.add_button(t("mods.install"), "load", primary=True)
             c.download_button.clicked.connect(lambda _c=False, mm=m, cc=c: self._download(mm, cc))
             c.set_note(t("mods.size", mb=i18n.num(max(modules.download_size(m, self._catalog or []) / 1e6, 0.1), 1)))
@@ -597,8 +645,16 @@ class MainWindow(QMainWindow):
                     f" &nbsp;·&nbsp; <a style='{link}' href='{GITHUB}'>GitHub</a>")
         cr.setTextFormat(Qt.RichText); cr.setOpenExternalLinks(True); cr.setAlignment(Qt.AlignCenter)
         cr.setStyleSheet("font-size: 9.5pt;")
-        lay.addWidget(cr)
+        foot = QHBoxLayout(); foot.setSpacing(18); foot.addStretch(1); foot.addWidget(cr)
+        cup = QPushButton(icon("coffee", theme.ACCENT_HOVER), "  " + t("donate.button")); cup.setMinimumHeight(34)
+        cup.setCursor(Qt.PointingHandCursor); cup.clicked.connect(self._donate)
+        foot.addWidget(cup); foot.addStretch(1)
+        lay.addLayout(foot)
         return w
+
+    def _donate(self):
+        from .donate import DonateDialog
+        DonateDialog(self).exec()
 
     def _language_button(self) -> QPushButton:
         code = i18n.language()
@@ -762,6 +818,8 @@ def run(files: list[str] | None = None, auto_close_ms: int | None = None, screen
     app.setStyleSheet(theme.QSS)
     saved = QSettings("Scope", "Scope").value("language", "")
     i18n.set_language(saved if saved in LANGUAGES else i18n.detect_system_language())
+    if admin_drop.is_admin():
+        app._admin_drop = admin_drop.AdminDrop(app)
     w = MainWindow(files)
     w.showMaximized()
     if auto_close_ms:

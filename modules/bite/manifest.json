@@ -1,6 +1,7 @@
 {
  "key": "bite",
- "version": "0.3.0",
+ "version": "0.3.1",
+ "beta": true,
  "icon": "tooth",
  "entry": "scope.gui.bite_view:BiteView",
  "min_scope": "0.3.0",
