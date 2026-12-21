@@ -24,8 +24,12 @@ import os as _os
 _DEBUG = bool(_os.environ.get("SCOPE_DEBUG"))
 NEAR = 0.6  # mm: ponto do escaneamento considerado "sobre a peça"
 SEEN = 0.12  # mm: ponto do alto da peça que aparece no escaneamento
+SEEN_REACH = 0.4  # mm: vértice mais longe que isto = buraco no escaneamento
 MAX_ERR = 0.09  # mm: erro mediano aceito (peças impressas e escaneamentos suavizados ficam em 0,03 a 0,06)
 MIN_SEEN = 0.55  # fração do alto da peça que precisa aparecer
+# os mesmos limites quando o usuário já disse que há uma peça ali (clique ou área pintada)
+TOLD_ERR = 0.13
+TOLD_SEEN = 0.4
 
 
 def is_wide(entry: ScanbodyEntry) -> bool:
@@ -194,12 +198,16 @@ class _Model:
         self.dense_n = np.asarray(m.face_normals, float)[df]
 
 
-def _grade(model: _Model, m, loc, tree):
+def _grade(model: _Model, m, loc, locn, tree):
     """(erro mediano dos pontos do escaneamento sobre a peça, fração do alto da peça que aparece no escaneamento,
     quantos pontos do escaneamento a peça explica). O último separa versões da mesma barra que só diferem embaixo
     (ex.: com e sem o cilindro sob a barra): a que explica mais do escaneamento é a que está na boca."""
     top = _apply(m, model.top)
-    seen = float((tree.query(top)[0] <= SEEN).mean()) if len(top) else 0.0
+    seen = 0.0
+    if len(top):  # até a superfície do escaneamento, não até o vértice: faces planas costumam vir com poucos vértices
+        d, j = tree.query(top)
+        plane = np.abs(np.einsum("ij,ij->i", top - loc[j], locn[j]))
+        seen = float((np.where(d < SEEN_REACH, np.minimum(plane, d), d) <= SEEN).mean())
     # pontos do escaneamento perto da peça: a distância deles até a superfície dela (ponto-a-plano)
     dense = _apply(m, model.dense)
     dn = model.dense_n @ m[:3, :3].T
@@ -235,9 +243,13 @@ def _starts(model: "_Model", seed, up, spins=12, tilts=((0.0, 0.0),) + tuple((25
     return out
 
 
-def identify_wide(scan: trimesh.Trimesh, entries: list, up, progress=None, points=None) -> list:
+def identify_wide(scan: trimesh.Trimesh, entries: list, up, progress=None, points=None, told: bool = False,
+                  full: trimesh.Trimesh | None = None) -> list:
     """Acha os scanbodies largos. Devolve [(Site, [Fit, …] do melhor para o pior)] por peça achada.
-    Com `points` (cliques do usuário em cima das peças), procura só em volta deles: bem mais rápido."""
+    Com `points` (cliques do usuário em cima das peças), procura só em volta deles: bem mais rápido. `told`: o
+    usuário garante que há uma peça ali, e os limites de aceitação são mais brandos. `full`:
+    quando `scan` é só um recorte (área pintada), o escaneamento inteiro, que decide o modelo e a nota."""
+    max_err, min_seen = (TOLD_ERR, TOLD_SEEN) if told else (MAX_ERR, MIN_SEEN)
     from .detect import Fit, Site  # import tardio: detect importa este módulo
     say = progress or (lambda _m: None)
     uniq, seen_paths = [], set()
@@ -253,7 +265,7 @@ def identify_wide(scan: trimesh.Trimesh, entries: list, up, progress=None, point
     twins = {id(_model(g[0])): g for g in shapes.values()}
     v = np.asarray(scan.vertices, float)
     vn = np.asarray(scan.vertex_normals, float)
-    vtree = cKDTree(v)
+    scan_v, scan_n, vtree = v, vn, cKDTree(v)
     reach = max(float(np.ptp(md.src, axis=0).max()) for md in models) * 0.6 + 4.0
     # peças de referência para achar a pose: a mais curta de cada largura (cabe em qualquer barra daquela
     # largura sem sobrar); larguras diferentes são desenhos diferentes de barra
@@ -265,8 +277,14 @@ def identify_wide(scan: trimesh.Trimesh, entries: list, up, progress=None, point
     up = np.asarray(up, float)
     rng = np.random.default_rng(0)
 
-    def region(c, cap, seed=0):
-        idx = np.asarray(vtree.query_ball_point(c, reach))
+    fv, fn, ftree = v, vn, vtree
+    if full is not None:
+        fv, fn = np.asarray(full.vertices, float), np.asarray(full.vertex_normals, float)
+        ftree = cKDTree(fv)
+
+    def region(c, cap, seed=0, whole=False):
+        v, vn, tree = (fv, fn, ftree) if whole else (scan_v, scan_n, vtree)
+        idx = np.asarray(tree.query_ball_point(c, reach), int)
         if len(idx) > cap:
             idx = idx[np.random.default_rng(seed).choice(len(idx), cap, replace=False)]
         return v[idx], vn[idx]
@@ -307,7 +325,7 @@ def identify_wide(scan: trimesh.Trimesh, entries: list, up, progress=None, point
             # a mediana acima inclui partes que o scanner não vê (só serve para comparar giros); a nota de verdade
             # é a distância do escaneamento até a peça
             m = _icp(best[2].src, loc, locn, tree, best[1], iters=20, trim=0.6)
-            err, _, _ = _grade(best[2], m, loc, tree)
+            err, _, _ = _grade(best[2], m, loc, locn, tree)
             return err, m, _apply(m, best[2].src).mean(0), best[2]
 
         # os pontos de partida são independentes: vários ao mesmo tempo (a consulta à árvore e a álgebra liberam
@@ -324,7 +342,7 @@ def identify_wide(scan: trimesh.Trimesh, entries: list, up, progress=None, point
                     if r is None:
                         continue
                     err, m, c, md = r
-                    if err < 0.12:
+                    if err < max(0.12, max_err):
                         cands.append((err, m, c))
                         if err < 0.06:
                             covered.append(cKDTree(_apply(m, md.src)))
@@ -339,14 +357,14 @@ def identify_wide(scan: trimesh.Trimesh, entries: list, up, progress=None, point
         # 3) cada modelo da biblioteca, refinado a partir da pose, no escaneamento em resolução cheia
         for _, m0, c in poses:
             say("loading.search")
-            loc, locn = region(c, 60000)
+            loc, locn = region(c, 60000, whole=True)
             tree = cKDTree(loc)
             graded = []
 
             def model_fit(md):
                 m = _icp(md.src[::2], loc, locn, tree, m0, iters=25)
                 m = _icp(md.src, loc, locn, tree, m, iters=20, trim=0.6)
-                return md, m, _grade(md, m, loc, tree)
+                return md, m, _grade(md, m, loc, locn, tree)
 
             with ThreadPoolExecutor(nthreads) as ex:
                 for md, m, (err, seen, expl) in ex.map(model_fit, models):
@@ -357,7 +375,7 @@ def identify_wide(scan: trimesh.Trimesh, entries: list, up, progress=None, point
             fits = [f for f, _ in graded]
             if _DEBUG:
                 print("pose", np.round(c, 1), [(f.entry.name, round(f.rms, 3), round(f.inliers, 2)) for f in fits[:3]])
-            if not fits or fits[0].rms > MAX_ERR or fits[0].inliers < MIN_SEEN:
+            if not fits or fits[0].rms > max_err or fits[0].inliers < min_seen:
                 continue
             bf = fits[0]
             centre = _apply(bf.matrix, bf.entry.mesh.vertices).mean(0)
@@ -387,7 +405,7 @@ def refit_wide(scan: trimesh.Trimesh, entry: ScanbodyEntry, start: np.ndarray):
     for m0 in (start, start @ flip):
         m = _icp(md.src[::2], loc, locn, tree, m0, iters=25)
         m = _icp(md.src, loc, locn, tree, m, iters=20, trim=0.6)
-        err, seen, _ = _grade(md, m, loc, tree)
+        err, seen, _ = _grade(md, m, loc, locn, tree)
         sc = (1 - seen) + 6 * err
         if best is None or sc < best[0]:
             best = (sc, Fit(entry, m, err, seen, seen))

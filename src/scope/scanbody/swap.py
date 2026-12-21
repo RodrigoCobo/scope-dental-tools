@@ -100,7 +100,11 @@ class Swap:
 
 
 def make_swap(scan: trimesh.Trimesh, found: Found, new: ScanbodyEntry, tol: float = 0.35) -> Swap:
-    return Swap(found, new, new_pose(found.entry, found.matrix, new), removal_mask(scan, found.entry, found.matrix, tol))
+    # os triângulos do scanbody antigo já vêm da identificação; refazer a conta aqui travava a janela por segundos
+    old = found.removed if tol == 0.35 else None
+    if old is None or len(old) != len(scan.faces):
+        old = removal_mask(scan, found.entry, found.matrix, tol)
+    return Swap(found, new, new_pose(found.entry, found.matrix, new), old)
 
 
 def apply_swaps(scan: trimesh.Trimesh, swaps: list[Swap]) -> trimesh.Trimesh:

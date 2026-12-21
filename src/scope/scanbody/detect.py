@@ -16,6 +16,8 @@ from typing import Callable
 
 import os
 
+from pathlib import Path
+
 import numpy as np
 import trimesh
 from scipy import ndimage
@@ -1035,23 +1037,160 @@ def find_at(scan: trimesh.Trimesh, entries: list, point, up=None, known: list | 
     """Procura um scanbody em volta de um ponto clicado (modo manual, quando a busca automática não achou).
     Os critérios são mais brandos que os da busca automática: quem clicou já disse que há um scanbody ali."""
     point = np.asarray(point, float)
-    all_entries = list(entries)
-    uniq = _unique(entries)
-    if not uniq:
-        return None
     up = estimate_up(scan) if up is None else np.asarray(up, float)
+    f = _find_bar(scan, entries, [point], up, index, known=known)
+    if f is not None:
+        return f
     cands = [s for s in find_sites(scan, up, max_sites=60, min_height=1.2) if np.linalg.norm(s.top - point) < 9.0]
     if cands:
         site = min(cands, key=lambda s: np.linalg.norm(s.top - point))
     else:  # sem ponta clara: o ponto mais alto (para o lado "para cima") perto do clique
-        v = np.asarray(scan.vertices, float)
-        rel = v - point
-        along = rel @ up
-        near = np.linalg.norm(rel - np.outer(along, up), axis=1) < 3.5
-        if near.sum() < 30:
-            return None
-        i = np.nonzero(near)[0][np.argmax(along[near])]
-        site = Site(v[i].copy(), up.copy(), 0.0)
+        site = _highest(np.asarray(scan.vertices, float), point, up)
+    return _find_thin(scan, entries, [site] if site is not None else [], known, index)
+
+
+AREA_MARGIN = 2.5  # mm em volta da área pintada que também entram na busca (a pintura nunca pega a peça inteira)
+AREA_SITES = 5  # pontas tentadas dentro da área
+
+
+def find_in_area(scan: trimesh.Trimesh, entries: list, painted, up=None, known: list | None = None,
+                 index: int = 0) -> Found | None:
+    """Procura um scanbody na área pintada pelo usuário (`painted`: um valor lógico por vértice do escaneamento).
+    A busca só vê a área e uma folga em volta: o dente, a gengiva e as peças vizinhas não atrapalham."""
+    painted = np.asarray(painted, bool)
+    v = np.asarray(scan.vertices, float)
+    if painted.sum() < 30:
+        return None
+    area = v[painted]
+    up = estimate_up(scan) if up is None else np.asarray(up, float)
+    near = cKDTree(area).query(v, distance_upper_bound=AREA_MARGIN)[0] <= AREA_MARGIN
+    keep = np.nonzero(near[scan.faces].all(1))[0]
+    if len(keep) < 40:
+        return None
+    local = scan.submesh([keep], append=True, repair=False)
+    f = _find_bar(local, entries, _scatter(area, up), up, index, area=area, full=scan, known=known)
+    if f is None:
+        tree = cKDTree(area)
+        sites = [s for s in find_sites(scan, up, max_sites=60, min_height=1.2) if tree.query(s.top)[0] < 1.0]
+        sites.sort(key=lambda s: -s.score)
+        high = Site(area[np.argmax(area @ up)].copy(), up.copy(), 0.0)  # e o ponto mais alto da área, com ou sem ponta
+        if all(np.linalg.norm(high.top - s.top) > 1.5 for s in sites[:AREA_SITES]):
+            sites = [*sites[:AREA_SITES], high]
+        f = _find_thin(local, entries, sites[:AREA_SITES + 1], known, index, area=area)
+    if f is None:
+        return None
+    from . import wide  # o mapa de calor olha o escaneamento inteiro (a borda da área não é buraco)
+    try:
+        reg = _wide_region(scan, f.site, f.fit) if wide.is_wide(f.entry) else _Region(scan, f.site)
+    except ValueError:
+        return f
+    f.heat_mesh, f.distances, f.gum_height = heat_map(reg, f.entry, f.matrix)
+    return f
+
+
+def _scatter(area: np.ndarray, up, spacing: float = 5.0, limit: int = 12) -> list:
+    """Pontos espalhados pela área, dos mais altos para os mais baixos."""
+    pts = area[np.argsort(-(area @ up))]
+    out: list = []
+    while len(pts) and len(out) < limit:
+        out.append(pts[0].copy())
+        pts = pts[np.linalg.norm(pts - pts[0], axis=1) > spacing]
+    return out
+
+
+def _highest(v: np.ndarray, point, up) -> Site | None:
+    rel = v - point
+    along = rel @ up
+    near = np.linalg.norm(rel - np.outer(along, up), axis=1) < 3.5
+    if near.sum() < 30:
+        return None
+    i = np.nonzero(near)[0][np.argmax(along[near])]
+    return Site(v[i].copy(), np.asarray(up, float).copy(), 0.0)
+
+
+def _same_system(groups: list, known=()) -> list:
+    """Barras de sistemas diferentes costumam ter a mesma malha: o escaneamento não as separa e o ruído escolheria
+    um sistema para cada implante. Entre as que empatam, todas ficam com o sistema (pasta) que serve à arcada toda;
+    `known`: modelos dos scanbodies já achados, que têm a preferência. groups: listas de encaixes por barra."""
+    def tied(fits):
+        b = fits[0]
+        return [f for f in fits if f.rms <= b.rms + 0.005 and f.inliers >= b.inliers - 0.06]
+
+    def folder(e):
+        return str(Path(e.path).parent) if e.path else ""
+
+    ties = [tied(g) for g in groups]
+    prefer = {folder(e) for e in known}
+    votes: dict = {}
+    for k, tf in enumerate(ties):
+        for f in tf:
+            row = votes.setdefault(folder(f.entry), {})
+            row[k] = min(row.get(k, np.inf), f.score)
+    if not votes:
+        return groups
+    best = min(votes, key=lambda d: (d not in prefer, -len(votes[d]), sum(votes[d].values())))
+    out = []
+    for g, tf in zip(groups, ties):
+        own = [f for f in tf if folder(f.entry) == best]
+        if own:
+            pick = min(own, key=lambda f: f.score)
+            g = [pick] + [f for f in g if f is not pick]
+        out.append(g)
+    return out
+
+
+def _find_bar(scan, entries, points, up, index, area=None, full=None, known=()) -> Found | None:
+    """Barra de escaneamento (scanbody largo) que passa pelos pontos indicados: tem busca própria."""
+    from . import wide
+    bars = [e for e in entries if wide.is_wide(e)]
+    if not bars:
+        return None
+    best = None
+    for site, fits in wide.identify_wide(scan, bars, up, points=points, told=True, full=full):
+        fit = fits[0]
+        surf = cKDTree(fit.entry.mesh.sample(6000, seed=6) @ fit.matrix[:3, :3].T + fit.matrix[:3, 3])
+        if area is None:  # tem de passar pelo clique
+            touch = float(surf.query(np.asarray(points))[0].min() < 1.5)
+        else:  # e, na área, a peça tem de explicar parte do que foi pintado
+            touch = float((surf.query(area)[0] < 0.5).mean())
+        if touch < 0.15:
+            continue
+        note = fit.score - touch
+        if best is None or note < best[0]:
+            best = (note, site, fits)
+    if best is None:
+        return None
+    _, site, fits = best
+    fits = _same_system([fits], [e for e in known or () if wide.is_wide(e)])[0]
+    try:
+        reg = _wide_region(scan, site, fits[0])
+    except ValueError:
+        return None
+    return _build_found(site, reg, fits, _unique(bars), list(entries), index, tie_fits=[])
+
+
+def _find_thin(scan, entries, sites, known, index, area=None) -> Found | None:
+    """Scanbody comum nas pontas indicadas: fica a de melhor encaixe."""
+    from . import wide
+    uniq = [e for e in _unique(entries) if not wide.is_wide(e)]
+    known = [e for e in (known or []) if not wide.is_wide(e)]
+    if not uniq:
+        return None
+    best = None
+    for site in sites:
+        r = _match_site(scan, site, uniq, known)
+        if r is not None and (best is None or r[1][0].score < best[2][0].score):
+            best = (site, *r)
+            if r[1][0].accepted and r[1][0].rms <= POOR_RMS:
+                break
+    if best is None:
+        return None
+    site, reg, ok = best
+    return _build_found(site, reg, ok, uniq, list(entries), index)
+
+
+def _match_site(scan, site, uniq, known):
+    """Compara a ponta com a biblioteca. Devolve (região, encaixes do melhor para o pior) ou None."""
     estimate_axis(scan, site)
     try:
         reg = _Region(scan, site)
@@ -1083,7 +1222,7 @@ def find_at(scan: trimesh.Trimesh, entries: list, point, up=None, known: list | 
         if pool:
             pick = min(pool, key=lambda f: f.score)
             ok = [pick] + [f for f in ok if str(f.entry.path) != str(pick.entry.path)]
-    return _build_found(site, reg, ok, uniq, all_entries, index)
+    return reg, ok
 
 
 def refit(scan: trimesh.Trimesh, found: Found, entry: ScanbodyEntry, entries: list) -> Found:
@@ -1472,7 +1611,8 @@ def identify(scan: trimesh.Trimesh, entries: list[ScanbodyEntry], progress: Prog
     wide_found = []
     if wide_entries:
         up_w = estimate_up(scan)
-        for site, fits in wide.identify_wide(scan, wide_entries, up_w, progress, points=points):
+        bars_found = wide.identify_wide(scan, wide_entries, up_w, progress, points=points)
+        for (site, _), fits in zip(bars_found, _same_system([f for _, f in bars_found])):
             if points is not None:  # a barra tem de passar por um dos cliques
                 f0 = fits[0]
                 bar = np.asarray(f0.entry.mesh.vertices) @ f0.matrix[:3, :3].T + f0.matrix[:3, 3]

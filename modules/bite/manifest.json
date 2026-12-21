@@ -1,6 +1,6 @@
 {
  "key": "bite",
- "version": "0.2.0",
+ "version": "0.3.0",
  "icon": "tooth",
  "entry": "scope.gui.bite_view:BiteView",
  "min_scope": "0.3.0",
@@ -96,7 +96,8 @@
    "rep.anon": "Anonymous patient",
    "rep.module": "occlusal adjustment module",
    "bite.ready": "Arches open. Click “{b}”.",
-   "bite.need.other": "Now add the other arch."
+   "bite.need.other": "Now add the other arch.",
+   "bite.res.nosupport": "{n} scanbodies were left out of the calculation, and without them almost no tooth touches the other arch. Check the result: the bite has little to rest on."
   },
   "pt-BR": {
    "nav.bite": "Ajuste oclusal",
@@ -161,7 +162,8 @@
    "rep.anon": "Paciente anônimo",
    "rep.module": "módulo ajuste oclusal",
    "bite.ready": "Arcadas abertas. Clique em “{b}”.",
-   "bite.need.other": "Agora adicione a outra arcada."
+   "bite.need.other": "Agora adicione a outra arcada.",
+   "bite.res.nosupport": "{n} scanbodies ficaram fora do cálculo e, sem eles, quase nenhum dente encosta na outra arcada. Confira o resultado: a mordida tem pouco onde se apoiar."
   },
   "pt-PT": {
    "nav.bite": "Ajuste oclusal",
@@ -226,7 +228,8 @@
    "rep.anon": "Paciente anónimo",
    "rep.module": "módulo ajuste oclusal",
    "bite.ready": "Arcadas abertas. Clique em “{b}”.",
-   "bite.need.other": "Agora adicione a outra arcada."
+   "bite.need.other": "Agora adicione a outra arcada.",
+   "bite.res.nosupport": "{n} scanbodies ficaram fora do cálculo e, sem eles, quase nenhum dente toca na outra arcada. Verifique o resultado: a mordida tem pouco onde se apoiar."
   },
   "es": {
    "nav.bite": "Ajuste oclusal",
@@ -291,7 +294,8 @@
    "rep.anon": "Paciente anónimo",
    "rep.module": "módulo ajuste oclusal",
    "bite.ready": "Arcadas abiertas. Haga clic en «{b}».",
-   "bite.need.other": "Ahora añada la otra arcada."
+   "bite.need.other": "Ahora añada la otra arcada.",
+   "bite.res.nosupport": "{n} scanbodies quedaron fuera del cálculo y, sin ellos, casi ningún diente toca la otra arcada. Revise el resultado: la mordida tiene poco donde apoyarse."
   },
   "fr": {
    "nav.bite": "Ajustement occlusal",
@@ -356,7 +360,8 @@
    "rep.anon": "Patient anonyme",
    "rep.module": "module ajustement occlusal",
    "bite.ready": "Arcades ouvertes. Cliquez sur « {b} ».",
-   "bite.need.other": "Ajoutez maintenant l'autre arcade."
+   "bite.need.other": "Ajoutez maintenant l'autre arcade.",
+   "bite.res.nosupport": "{n} scanbodies ont été écartés du calcul et, sans eux, presque aucune dent ne touche l'autre arcade. Vérifiez le résultat : l'occlusion a peu d'appui."
   },
   "de": {
    "nav.bite": "Okklusionsanpassung",
@@ -421,7 +426,8 @@
    "rep.anon": "Anonymer Patient",
    "rep.module": "Modul Okklusionsanpassung",
    "bite.ready": "Kiefer geöffnet. Klicken Sie auf „{b}“.",
-   "bite.need.other": "Fügen Sie jetzt den anderen Kiefer hinzu."
+   "bite.need.other": "Fügen Sie jetzt den anderen Kiefer hinzu.",
+   "bite.res.nosupport": "{n} Scanbodies wurden aus der Berechnung genommen, und ohne sie berührt fast kein Zahn den anderen Kiefer. Prüfen Sie das Ergebnis: der Biss hat kaum Halt."
   },
   "it": {
    "nav.bite": "Regolazione occlusale",
@@ -486,7 +492,8 @@
    "rep.anon": "Paziente anonimo",
    "rep.module": "modulo regolazione occlusale",
    "bite.ready": "Arcate aperte. Fai clic su «{b}».",
-   "bite.need.other": "Ora aggiungi l'altra arcata."
+   "bite.need.other": "Ora aggiungi l'altra arcata.",
+   "bite.res.nosupport": "{n} scanbody sono stati esclusi dal calcolo e, senza di loro, quasi nessun dente tocca l'altra arcata. Controlla il risultato: il morso ha poco appoggio."
   },
   "ru": {
    "nav.bite": "Окклюзионная коррекция",
@@ -551,7 +558,8 @@
    "rep.anon": "Анонимный пациент",
    "rep.module": "модуль окклюзионной коррекции",
    "bite.ready": "Челюсти открыты. Нажмите «{b}».",
-   "bite.need.other": "Теперь добавьте другую челюсть."
+   "bite.need.other": "Теперь добавьте другую челюсть.",
+   "bite.res.nosupport": "{n} сканбоди исключены из расчёта, и без них почти ни один зуб не касается другой челюсти. Проверьте результат: прикусу почти не на что опереться."
   },
   "uk": {
    "nav.bite": "Оклюзійна корекція",
@@ -616,7 +624,8 @@
    "rep.anon": "Анонімний пацієнт",
    "rep.module": "модуль оклюзійної корекції",
    "bite.ready": "Щелепи відкрито. Натисніть «{b}».",
-   "bite.need.other": "Тепер додайте іншу щелепу."
+   "bite.need.other": "Тепер додайте іншу щелепу.",
+   "bite.res.nosupport": "{n} сканбоді виключено з розрахунку, і без них майже жоден зуб не торкається іншої щелепи. Перевірте результат: прикусу майже нема на що спертися."
   },
   "zh": {
    "nav.bite": "咬合调整",
@@ -681,7 +690,8 @@
    "rep.anon": "匿名患者",
    "rep.module": "咬合调整模块",
    "bite.ready": "牙弓已打开。点击“{b}”。",
-   "bite.need.other": "现在添加另一侧牙弓。"
+   "bite.need.other": "现在添加另一侧牙弓。",
+   "bite.res.nosupport": "已将 {n} 个扫描杆排除在计算之外，去掉后几乎没有牙齿与对颌接触。请检查结果：咬合缺少支撑。"
   },
   "ja": {
    "nav.bite": "咬合調整",
@@ -746,7 +756,8 @@
    "rep.anon": "匿名の患者",
    "rep.module": "咬合調整モジュール",
    "bite.ready": "歯列を開きました。「{b}」をクリックしてください。",
-   "bite.need.other": "もう一方の歯列を追加してください。"
+   "bite.need.other": "もう一方の歯列を追加してください。",
+   "bite.res.nosupport": "{n} 本のスキャンボディを計算から除外しました。除外すると対顎にほとんど歯が接触しません。結果を確認してください：咬合の支えがほとんどありません。"
   },
   "ko": {
    "nav.bite": "교합 조정",
@@ -811,7 +822,8 @@
    "rep.anon": "익명 환자",
    "rep.module": "교합 조정 모듈",
    "bite.ready": "악궁을 열었습니다. “{b}”을(를) 클릭하세요.",
-   "bite.need.other": "이제 다른 악궁을 추가하세요."
+   "bite.need.other": "이제 다른 악궁을 추가하세요.",
+   "bite.res.nosupport": "스캔바디 {n}개를 계산에서 제외했으며, 제외하면 반대 악궁에 거의 닿는 치아가 없습니다. 결과를 확인하세요: 교합을 받쳐 줄 곳이 거의 없습니다."
   }
  },
  "requires": [

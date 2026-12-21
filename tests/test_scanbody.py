@@ -321,6 +321,56 @@ def test_find_at_a_clicked_spot_and_refit_with_another_model(libs):
     assert np.linalg.norm(g.matrix[:3, 3] - f.matrix[:3, 3]) < 1.0
 
 
+def test_find_in_a_painted_area_and_swap_reuses_the_removed_triangles(libs):
+    from scope.scanbody import swap as S
+    from scope.scanbody.detect import find_in_area
+
+    target = next(e for e in libs if e.key.endswith("mu_reto.stl"))
+    pose = np.eye(4)
+    pose[:3, :3] = Rotation.from_euler("xyz", [5, -4, 25], degrees=True).as_matrix()
+    pose[:3, 3] = [-8.0, 1.0, -2.0]
+    scan = _arch_with(target.mesh, pose)
+    v = np.asarray(scan.vertices)
+    painted = (np.linalg.norm(v[:, :2] - (pose[:3, 3] + pose[:3, 2] * 6.0)[:2], axis=1) < 2.5) & (v[:, 2] > 2.0)
+    f = find_in_area(scan, libs, painted, up=np.array([0, 0, 1.0]))
+    assert f is not None and f.entry.key == target.key
+    assert np.linalg.norm(f.matrix[:3, 3] - pose[:3, 3]) < 0.3
+    gum = (np.abs(v[:, 0]) < 3) & (v[:, 2] > -0.5)  # só gengiva lisa: nada para achar
+    assert find_in_area(scan, libs, gum, up=np.array([0, 0, 1.0])) is None
+    assert find_in_area(scan, libs, np.zeros(len(v), bool)) is None
+    # a troca usa os triângulos já calculados na busca (refazer a conta travava a janela)
+    f.removed = S.removal_mask(scan, f.entry, f.matrix)
+    assert make_swap(scan, f, libs[0]).removed is f.removed
+
+
+def test_flat_faces_with_few_vertices_count_as_seen():
+    """O alto da barra aparece no escaneamento mesmo com vértices afastados (scanners simplificam faces planas)."""
+    from scope.scanbody.wide import _grade, _Model
+    from scipy.spatial import cKDTree
+
+    class E:
+        mesh = trimesh.creation.box((6, 18, 6), transform=trimesh.transformations.translation_matrix([0, 0, 5]))
+        platform_z = 0.0
+    x, y = np.meshgrid(np.arange(-3, 3.01, 0.3), np.arange(-9, 9.01, 0.3))
+    loc = np.c_[x.ravel(), y.ravel(), np.full(x.size, 8.0)]
+    err, seen, _ = _grade(_Model(E), np.eye(4), loc, np.tile([0, 0, 1.0], (len(loc), 1)), cKDTree(loc))
+    assert err < 0.02 and seen > 0.95
+
+
+def test_bars_of_the_same_shape_get_one_system():
+    from types import SimpleNamespace as N
+
+    from scope.scanbody.detect import _same_system
+
+    def fit(folder, rms, seen=0.9):
+        return N(entry=N(path=f"/{folder}/bar.stl"), rms=rms, inliers=seen, score=10 * rms + (1 - seen))
+    groups = [[fit("a", 0.044), fit("b", 0.045)], [fit("b", 0.046), fit("a", 0.047)], [fit("c", 0.02), fit("a", 0.05)]]
+    out = _same_system(groups)
+    assert [g[0].entry.path for g in out[:2]] in (["/a/bar.stl"] * 2, ["/b/bar.stl"] * 2)
+    assert out[2][0].entry.path == "/c/bar.stl"  # não empata: fica o que encaixa melhor
+    assert _same_system(groups[:1], [N(path="/b/bar.stl")])[0][0].entry.path == "/b/bar.stl"
+
+
 def test_library_click_center_and_asymmetric_axis_are_read(tmp_path):
     folder = tmp_path / "Lib"
     folder.mkdir()
@@ -341,6 +391,8 @@ def _real_cases():
     f = Path(__file__).with_name("scanbody_cases.json")
     root = Path(__file__).resolve().parents[1]
     out = []
+    if not f.is_file():  # as arcadas conferidas são particulares: sem elas, o teste não roda
+        return out
     for c in json.loads(f.read_text(encoding="utf-8"))["casos"]:
         p = Path(os.path.expanduser(c["arquivo"]))
         out.append(pytest.param(p if p.is_absolute() else root / p, c["scanbodies"], id=Path(c["arquivo"]).stem[:30]))

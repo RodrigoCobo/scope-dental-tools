@@ -79,6 +79,8 @@ class AlignmentResult:
     max_penetration: float
     evaluations: int
     message: str
+    scanbodies: int = 0  # scanbodies deixados fora do cálculo
+    support_area: float | None = None  # mm² de dente (sem scanbody) a menos de 0,3 mm no encaixe; só com scanbodies
 
 
 def occlusal_direction(mesh: trimesh.Trimesh, n_samples: int = 20000) -> tuple[np.ndarray, np.ndarray]:
@@ -667,6 +669,7 @@ def close_bite(upper: trimesh.Trimesh, lower: trimesh.Trimesh,
         raise ValueError("mode deve ser 'local' ou 'global'")
     if s.mode == "global":
         s = replace(s, trim=s.global_trim)
+    n_up = n_lo = 0
     if s.strip_scanbodies:
         # o scanbody atravessa a arcada oposta (no paciente ele não estaria lá): fica fora de todo o cálculo; a
         # transformação vale do mesmo jeito para as malhas inteiras
@@ -742,7 +745,14 @@ def close_bite(upper: trimesh.Trimesh, lower: trimesh.Trimesh,
     msg = "Mordida fechada." if pen > 0 else "Nenhum contato encontrado dentro do alcance."
     if s.mode == "local" and moved > s.max_move + 0.3:
         msg += " Atenção: deslocamento acima do limite local; considere o modo global."
-    return AlignmentResult(m, s.mode, moved, angle, pen, p.evaluations, msg)
+    support = None
+    if n_up or n_lo:  # sem os scanbodies, sobrou dente encostando? Senão o encaixe não tem onde se apoiar
+        from scipy.spatial import cKDTree
+        lo_v = apply_transform(np.asarray(lower.vertices, float), m)
+        d = cKDTree(np.asarray(upper.vertices, float)).query(lo_v, distance_upper_bound=1.0)[0]
+        faces = np.asarray(lower.faces)
+        support = float(lower.area_faces[d[faces].min(1) < 0.3].sum())
+    return AlignmentResult(m, s.mode, moved, angle, pen, p.evaluations, msg, n_up + n_lo, support)
 
 
 def suggest_mode(upper: trimesh.Trimesh, lower: trimesh.Trimesh, local_reach: float = 1.5,

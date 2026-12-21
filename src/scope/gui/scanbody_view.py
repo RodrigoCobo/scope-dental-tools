@@ -18,11 +18,12 @@ from pyvistaqt import QtInteractor
 
 from ..colors import fit_colors, fit_gradient_css
 from ..meshes import SUPPORTED_MESH_EXTENSIONS, load_mesh
-from ..scanbody.detect import Found, find_at, identify, refit
+from ..scanbody.detect import Found, estimate_up, find_at, find_in_area, identify, refit
 from ..scanbody.library import ScanbodyEntry, compatible_many, default_root, scan_library, usable
 from ..scanbody.swap import Swap, apply_swaps, check_swap, make_swap, removal_mask, verify_export
 from ..i18n import num, t
 from . import theme
+from .area_paint import AreaPaint
 from .icons import brand_logo, icon
 from .widgets import DropZone, LoadingRing, round_button, section_title, start_task  # noqa: F401  (LoadingRing: outras telas importam daqui)
 
@@ -113,6 +114,14 @@ def _add_work(scan, entries, point, up, known, index, progress=None):
     return {"found": f}
 
 
+def _area_work(scan, entries, painted, up, known, index, progress=None):
+    """Tarefa: procura um scanbody na área pintada."""
+    f = find_in_area(scan, entries, painted, up, known, index)
+    if f is not None:
+        f.removed = removal_mask(scan, f.entry, f.matrix)
+    return {"found": f}
+
+
 def _refit_work(scan, found, entry, entries, progress=None):
     """Tarefa: reencaixa só este scanbody com o modelo escolhido."""
     try:
@@ -122,6 +131,9 @@ def _refit_work(scan, found, entry, entries, progress=None):
     nf.removed = removal_mask(scan, nf.entry, nf.matrix)
     return {"found": nf}
 
+
+for _fn in (_work, _load_work, _detect_work, _add_work, _area_work, _refit_work):
+    _fn.disposable = True  # não gravam nada: ao fechar o programa podem ser interrompidas (ver widgets.finish_tasks)
 
 _PREVIEWS: dict = {}
 
@@ -561,6 +573,7 @@ class _MarkLayer:
 
 class ScanbodyView(QWidget):
     """Tela do módulo. `back` volta ao início."""
+    scan_color = SCAN_COLOR
     back = Signal()
 
     def __init__(self, parent=None):
@@ -624,6 +637,7 @@ class ScanbodyView(QWidget):
         iren.add_observer("LeftButtonPressEvent", self._on_press)
         iren.add_observer("LeftButtonReleaseEvent", self._on_release)
         self.marking = _MarkLayer(self)
+        self.area = AreaPaint(self)  # barra do modo adicionar: clicar no scanbody ou pintar a área
         bar = QHBoxLayout()
         self.status = QLabel(""); self.status.setObjectName("muted")
         bar.addWidget(self.status, 1)
@@ -770,14 +784,6 @@ class ScanbodyView(QWidget):
     def _refresh_lib_label(self):
         root = self.root
 
-        def warm():  # liga os processos da identificação com a biblioteca já carregada, antes do primeiro arquivo
-            try:
-                from ..scanbody.detect import prewarm
-                prewarm(usable(scan_library(root))[0])
-            except Exception:  # noqa: BLE001
-                pass
-        import threading
-        threading.Thread(target=warm, daemon=True).start()
         if not root.is_dir():
             self.lb_lib.setText(t("lib.missing"))
             return
@@ -832,15 +838,28 @@ class ScanbodyView(QWidget):
         exts = " ".join(f"*{e}" for e in sorted(SUPPORTED_MESH_EXTENSIONS))
         path, _ = QFileDialog.getOpenFileName(self, t("btn.gum"), str(Path(self.scan_path).parent) if self.scan_path else "",
                                               f"3D ({exts})")
-        if not path:
+        if not path or self._busy:
             return
-        try:
-            self.gum = load_mesh(path)
-        except Exception as exc:  # noqa: BLE001
-            QMessageBox.warning(self, t("btn.gum"), str(exc))
-            return
-        self.ck_gum.show(); self.ck_gum.setChecked(True)
-        self.render_scene()
+        self._busy = True
+        self._loading(t("loading.arch"), Path(path).name, busy=True)
+        self._update_buttons()
+
+        def back():
+            self._busy = False
+            self.stack.setCurrentIndex(PAGE_VIEW)
+            self._update_buttons()
+
+        def done(mesh):
+            self.gum = mesh
+            back()
+            self.ck_gum.show(); self.ck_gum.setChecked(True)
+            self.render_scene()
+
+        def fail(tb):
+            back()
+            QMessageBox.warning(self, t("btn.gum"), (str(tb).strip().splitlines() or [""])[-1])
+
+        start_task(self, lambda progress=None: load_mesh(path), on_done=done, on_fail=fail)
 
     def new_swap(self):
         """Começa outra troca: limpa a arcada atual e volta para a área de arrastar."""
@@ -941,7 +960,6 @@ class ScanbodyView(QWidget):
         self._busy = False
         self.scan, self.entries, self.found = r["scan"], r["entries"], r["found"]
         self.swaps.clear()
-        self._refresh_lib_label()
         self.stack.setCurrentIndex(PAGE_VIEW)
         self.lst.blockSignals(True); self.lst.clear()
         for f in self.found:
@@ -958,12 +976,12 @@ class ScanbodyView(QWidget):
         if marked and len(self.found) < len(marked):
             self.status.setText(t("mark.missing", n=len(self.found), m=len(marked)))
         self._marked = None
-        self.render_scene(reset=False)
         self._update_buttons()
         if self.found:
             self.lst.setCurrentRow(0)
         else:
             self.select(-1)
+        self.render_scene(reset=True)  # arcada nova: a câmera da cena anterior (vazia) não serve
 
     def _item_text(self, f: Found) -> str:
         sw = self.swaps.get(f.index)
@@ -1058,6 +1076,11 @@ class ScanbodyView(QWidget):
         from PySide6.QtCore import QEvent
         if ev.type() == QEvent.Resize and getattr(self, "marking", None) is not None and obj is self.plotter.interactor:
             self.marking.place()
+            if self.area.on:
+                self.area.place()
+        if getattr(self, "area", None) is not None and self.area.on and obj is self.plotter.interactor \
+                and self.area.event(ev):
+            return True
         if ev.type() == QEvent.Resize and obj is getattr(self, "panel", None):
             QTimer.singleShot(0, self._fit_preview)  # depois que o painel distribuiu a altura
         return super().eventFilter(obj, ev)
@@ -1146,17 +1169,24 @@ class ScanbodyView(QWidget):
             self.btn_add.setChecked(False)
             return
         if on:
-            self.status.setText(t("add.hint"))
-            self.plotter.enable_surface_point_picking(callback=self._picked, show_message=False, show_point=False,
-                                                      left_clicking=True)
+            self.status.setText("")
+            self.area.start()
         else:
             self._stop_picking()
 
-    def _stop_picking(self):
+    def set_click_picking(self, on: bool):
+        """Liga/desliga o clique que escolhe o ponto da arcada (na pintura ele fica desligado)."""
         try:
             self.plotter.disable_picking()
         except Exception:  # noqa: BLE001
             pass
+        if on:
+            self.plotter.enable_surface_point_picking(callback=self._picked, show_message=False, show_point=False,
+                                                      left_clicking=True)
+
+    def _stop_picking(self):
+        self.area.stop()
+        self.set_click_picking(False)
         self.btn_add.setChecked(False)
         self.status.setText(t("status.found", n=len(self.found)) if self.found else "")
 
@@ -1175,12 +1205,24 @@ class ScanbodyView(QWidget):
         if point is None or self._busy or self.scan is None:
             return
         self._stop_picking()
-        up = self.found[0].site.up if self.found else None
+        self._painted = None
+        self._search(_add_work, np.asarray(point, float))
+
+    def search_area(self):
+        """Botão da pintura: procura um scanbody só na área pintada."""
+        if self._busy or self.scan is None or self.area.mask is None or not self.area.mask.any():
+            return
+        self._painted = self.area.mask.copy()
+        self._stop_picking()
+        self._search(_area_work, self._painted)
+
+    def _search(self, work, where):
+        # o "para cima" é o da arcada: o eixo de um scanbody achado pode estar inclinado
         known = [f.entry for f in self.found]
         self._busy = True
         self._loading(t("loading.add"), Path(self.scan_path).name, busy=True)
         self._update_buttons()
-        start_task(self, _add_work, self.scan, self.entries, np.asarray(point, float), up, known, len(self.found),
+        start_task(self, work, self.scan, self.entries, where, None, known, len(self.found),
                    on_done=self._add_done, on_fail=self._fail)
 
     def _add_done(self, r):
@@ -1191,7 +1233,13 @@ class ScanbodyView(QWidget):
             QMessageBox.information(self, t("btn.add"), t("add.already"))
             f = None
         elif f is None:
-            QMessageBox.information(self, t("btn.add"), t("add.none"))
+            painted = getattr(self, "_painted", None)
+            QMessageBox.information(self, t("btn.add"), t("area.none") if painted is not None else t("add.none"))
+            if painted is not None:  # a área volta pintada: dá para corrigir e tentar de novo
+                self._update_buttons()
+                self.btn_add.setChecked(True)
+                self.area.start(painted)
+                return
         if f is not None:
             self.found.append(f)
             self._renumber()
@@ -1424,6 +1472,13 @@ class ScanbodyView(QWidget):
         if keep_cam is not None:
             pl.camera_position = keep_cam
         else:
+            up = estimate_up(self.scan)  # vista oclusal, com a arcada inteira no quadro
+            ctr = np.asarray(self.scan.bounds).mean(0)
+            side = np.asarray(pl.camera.up, float)
+            side = side - up * float(side @ up)
+            if np.linalg.norm(side) < 0.2:
+                side = np.cross(up, [1.0, 0, 0] if abs(up[0]) < 0.9 else [0, 0, 1.0])
+            pl.camera_position = [tuple(ctr + up * 100.0), tuple(ctr), tuple(side / np.linalg.norm(side))]
             pl.reset_camera()
         pl.render()
 
@@ -1486,7 +1541,7 @@ class ScanbodyView(QWidget):
 
     def shutdown(self):
         if getattr(self, "_thread", None) is not None and self._thread.isRunning():
-            self._thread.quit(); self._thread.wait(3000)
+            self._thread.quit()  # sem esperar: a janela fecha na hora (ver widgets.finish_tasks)
         self.plotter.close()
         self.swap_view.close()
 

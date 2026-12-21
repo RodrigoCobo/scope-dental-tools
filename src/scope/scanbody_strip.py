@@ -92,6 +92,70 @@ def _section(P2: np.ndarray, center: np.ndarray, cell: float = 0.25, reach: floa
     return float(ext.max()), float(ext.min()), pts.mean(0) - reach + cell / 2
 
 
+def _circle(P2: np.ndarray, center: np.ndarray, reach: float = 5.0):
+    """Círculo ajustado aos pontos de um corte perto de `center`: (raio, centro, resíduo mediano, cobertura em
+    setores de 15°) ou None."""
+    d = P2[np.linalg.norm(P2 - center, axis=1) < reach]
+    if len(d) < 12:
+        return None
+    A = np.c_[2 * d, np.ones(len(d))]
+    sol, *_ = np.linalg.lstsq(A, (d ** 2).sum(1), rcond=None)
+    c = sol[:2]
+    r2 = sol[2] + c @ c
+    if r2 <= 0:
+        return None
+    r = float(np.sqrt(r2))
+    res = float(np.median(np.abs(np.linalg.norm(d - c, axis=1) - r)))
+    ang = np.arctan2(d[:, 1] - c[1], d[:, 0] - c[0])
+    cover = len(np.unique(np.floor((ang + np.pi) / (2 * np.pi) * 24).astype(int)))
+    return r, c, res, cover
+
+
+TILT_DEPTHS = (3.0, 4.5, 6.0, 7.5)
+
+
+def _tilted(v: np.ndarray, tip: np.ndarray, up: np.ndarray, gone: np.ndarray):
+    """Scanbody inclinado: o eixo sai da reta que passa pelos centros dos círculos cortados, refeita algumas vezes
+    (o corte só fica redondo quando é perpendicular ao eixo). (centro do topo, eixo, raio) ou None."""
+    near = np.nonzero((np.abs(v - tip) < 14.0).all(1) & ~gone)[0]
+    if len(near) < 30:
+        return None
+    rel = v[near] - tip
+    ax = up
+    for it in range(4):
+        a, b = _frame(ax)
+        H = rel @ ax
+        P2 = np.c_[rel @ a, rel @ b]
+        lat = np.linalg.norm(P2, axis=1)
+        if not (lat < 2.5).any():
+            return None
+        top = H[lat < 2.5].max()
+        fits, c = [], np.zeros(2)
+        for dz in TILT_DEPTHS:
+            f = _circle(P2[np.abs(H - (top - dz)) < 0.3], c)
+            jump = MAX_WIDTH / 2 if not fits else 2.0  # a ponta pode estar na borda do topo, longe do centro
+            if f is None or not (MIN_WIDTH / 2 < f[0] < MAX_WIDTH / 2) or np.linalg.norm(f[1] - c) > jump:
+                return None
+            fits.append((dz, f))
+            c = f[1]
+        pts = np.array([tip + f[1][0] * a + f[1][1] * b + (top - dz) * ax for dz, f in fits])
+        _, _, Vt = np.linalg.svd(pts - pts.mean(0))
+        new = Vt[0] if Vt[0] @ ax > 0 else -Vt[0]
+        if new @ up < 0.5:  # mais deitado que 60°
+            return None
+        if np.degrees(np.arccos(np.clip(new @ ax, -1, 1))) < 1.0:
+            break
+        ax = new
+    r = np.array([f[0] for _, f in fits])
+    if not (max(f[2] for _, f in fits) < 0.12 and min(f[3] for _, f in fits) >= 18 and np.ptp(r) < STEADY / 2):
+        return None
+    if np.linalg.norm(np.diff([f[1] for _, f in fits], axis=0), axis=1).max() > 0.4:  # ainda torto: não é coluna
+        return None
+    c0 = fits[0][1][1]
+    a, b = _frame(ax)
+    return tip + c0[0] * a + c0[1] * b + top * ax, ax, float(r.max())
+
+
 def _axis_near(v: np.ndarray, n: np.ndarray, tip: np.ndarray, up: np.ndarray, radius: float = 5.0):
     """Eixo de uma coluna na ponta `tip`: a direção mais perpendicular às normais da parede, apontando para a
     ponta (scanbody inclinado: o corte tem de ser perpendicular a ele, não ao plano oclusal)."""
@@ -124,15 +188,20 @@ def _column(v: np.ndarray, tip: np.ndarray, ax: np.ndarray, gone: np.ndarray):
         m = np.abs(H - (top - dz)) < 0.4
         secs.append(_section(P2[m], np.zeros(2)))
     ok = [x for x in secs if x is not None]
-    if len(ok) < 3:
+    if not _round_column(ok):
         return None
     big = np.array([x[0] for x in ok])
-    small = np.array([x[1] for x in ok])
-    if not (big.max() < MAX_WIDTH and small.min() > MIN_WIDTH and (small / big).min() > ROUND
-            and np.ptp(big) < STEADY):
-        return None
     off = np.mean([x[2] for x in ok], 0)
     return tip + off[0] * a + off[1] * b + top * ax, ax, 0.5 * float(big.max())
+
+
+def _round_column(ok: list) -> bool:
+    if len(ok) < 3:
+        return False
+    big = np.array([x[0] for x in ok])
+    small = np.array([x[1] for x in ok])
+    return bool(big.max() < MAX_WIDTH and small.min() > MIN_WIDTH and (small / big).min() > ROUND
+                and np.ptp(big) < STEADY)
 
 
 def _inside(v: np.ndarray, sb, margin: float = MARGIN, below: float = COLUMN, above: float = 0.5) -> np.ndarray:
@@ -165,9 +234,12 @@ def find(mesh: trimesh.Trimesh, up: np.ndarray) -> list[tuple[np.ndarray, np.nda
             for ax in axes:
                 sb = _column(v, v[i], ax, gone)
                 if sb is not None:
-                    new.append(sb)
-                    done.add(i)
                     break
+            else:
+                sb = _tilted(v, v[i], up, gone)
+            if sb is not None:
+                new.append(sb)
+                done.add(i)
         if not new:
             break
         for sb in new:

@@ -34,6 +34,9 @@ _STEPS = (("Procurando", "bite.step.search", 5), ("Refinando", "bite.step.search
           ("Ajustando", "bite.step.final", 88))
 
 
+LOW_SUPPORT = 5.0  # mm²: sem os scanbodies, menos que isso de dente encostando não segura a mordida
+
+
 def _work(upper_path, lower_path, mode, progress):
     from ..occlusion import AlignmentSettings, close_bite, suggest_mode
     progress("bite.step.open")
@@ -359,7 +362,9 @@ class BiteView(QWidget):
             f"<b>{t('bite.done')}</b><br>"
             f"{t('bite.res.mode', m=mode)}<br>"
             f"{t('bite.res.move', d=num(res.translation_mm, 2), a=num(res.rotation_deg, 1))}<br>"
-            f"{t('bite.res.time', s=num(r['seconds'], 0))}")
+            f"{t('bite.res.time', s=num(r['seconds'], 0))}"
+            + (f"<br><br><span style='color:#e0a030'>{t('bite.res.nosupport', n=res.scanbodies)}</span>"
+               if res.support_area is not None and res.support_area < LOW_SUPPORT else ""))
         self.status.setText(f"{Path(self.paths['upper']).name}  +  {Path(self.paths['lower']).name}")
         self.stack.setCurrentIndex(PAGE_VIEW)
         self.render_scene(reset=True)

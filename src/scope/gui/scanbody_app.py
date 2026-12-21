@@ -772,4 +772,9 @@ def run(files: list[str] | None = None, auto_close_ms: int | None = None, screen
                 w.grab().save(screenshot)
             w.close()
         QTimer.singleShot(auto_close_ms, finish)
-    return app.exec()
+    code = app.exec()
+    from .widgets import end_process, finish_tasks
+    if not finish_tasks():  # uma busca em andamento: encerra sem destruir a tarefa em execução (o Qt abortaria)
+        QSettings("Scope", "Scope").sync()
+        end_process(code)
+    return code

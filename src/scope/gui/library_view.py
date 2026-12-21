@@ -221,16 +221,32 @@ class LibraryView(QWidget):
                 self._logos.load([c.brand for c in self.cards.values()])
 
     def _lib_info(self):
+        return self._read_info(self.root)
+
+    @staticmethod
+    def _read_info(root):
         out = []
-        for name, n in installed_libraries(self.root):
-            makers = {(e.manufacturer or "").lower() for e in scan_library(self.root / name)}
+        for name, n in installed_libraries(root):
+            makers = {(e.manufacturer or "").lower() for e in scan_library(root / name)}
             out.append((name, n, makers))
         return out
 
     def _refresh_cards(self):
-        info = self._lib_info()
-        for c in self.cards.values():
-            c.update_state(catalog.installed_folders(self.root, c.brand, info), self._updates.get(c.brand.name))
+        """Estado de cada marca. Ler as bibliotecas leva segundos num computador lento: fora da tela."""
+        root = self.root
+        self._cards_rid = rid = getattr(self, "_cards_rid", 0) + 1
+
+        def show(info):
+            if rid != self._cards_rid:  # já há uma leitura mais nova
+                return
+            for c in self.cards.values():
+                c.update_state(catalog.installed_folders(root, c.brand, info), self._updates.get(c.brand.name))
+
+        def read(progress=None):
+            return self._read_info(root)
+        read.disposable = True  # ao fechar o programa pode ser interrompida
+
+        start_task(self, read, on_done=show, on_fail=lambda _tb: None)
 
     def get_brand(self, brand):
         if not brand.url:
@@ -393,4 +409,4 @@ class LibraryView(QWidget):
 
     def shutdown(self):
         if getattr(self, "_thread", None) is not None and self._thread.isRunning():
-            self._thread.quit(); self._thread.wait(3000)
+            self._thread.quit()  # sem esperar: a janela fecha na hora (ver widgets.finish_tasks)

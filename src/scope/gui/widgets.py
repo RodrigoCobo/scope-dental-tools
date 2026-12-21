@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import traceback
 
-from PySide6.QtCore import QObject, QSize, Qt, QThread, Signal
+from PySide6.QtCore import QObject, QSize, Qt, QThread, Signal, Slot
 from PySide6.QtGui import QColor, QFont, QPainter, QPen
 from PySide6.QtWidgets import (
     QFrame, QHBoxLayout, QLabel, QPushButton, QSizePolicy, QToolButton, QVBoxLayout, QWidget,
@@ -37,6 +37,54 @@ class _Relay(QObject):
     progress = Signal(str)
     finished = Signal(object)
     failed = Signal(str)
+    release = None  # solta as referências da tarefa
+
+    @Slot()
+    def cleanup(self):
+        """Roda na thread da interface: soltar a QThread de dentro dela mesma a destruiria ainda em execução."""
+        if self.release is not None:
+            self.release(); self.release = None
+        self.deleteLater()
+
+
+_ALIVE: set = set()  # tarefas em andamento de todas as telas: nenhuma QThread é destruída enquanto roda
+
+
+def disposable(fn):
+    """Marca uma tarefa que não grava nada (busca, leitura): ao sair do programa ela pode ser interrompida."""
+    fn.disposable = True
+    return fn
+
+
+def finish_tasks(limit: float = 60.0) -> bool:
+    """Ao sair do programa: espera as tarefas em andamento (um arquivo sendo salvo termina de gravar); as
+    descartáveis, só um instante. Devolve False se alguma ainda está rodando."""
+    import time
+
+    from PySide6.QtCore import QCoreApplication
+    start = time.monotonic()
+
+    def waiting():
+        spent = time.monotonic() - start
+        return any(th.isRunning() and spent < (0.5 if getattr(k.fn, "disposable", False) else limit)
+                   for k, th in _ALIVE)
+    while waiting():
+        QCoreApplication.processEvents()
+        time.sleep(0.02)
+    return not any(th.isRunning() for _, th in _ALIVE)
+
+
+def end_process(code: int) -> None:
+    """Encerra já, sem desmontar nada: com tarefas em execução, a saída normal (e até os._exit, que descarrega as
+    DLLs com threads usando-as) terminaria em erro."""
+    import os
+    import sys
+    if sys.platform == "win32":
+        import ctypes
+        k = ctypes.windll.kernel32
+        k.GetCurrentProcess.restype = ctypes.c_void_p
+        k.TerminateProcess(ctypes.c_void_p(k.GetCurrentProcess()), ctypes.c_uint(code))
+    os._exit(code)
 
 
 def start_task(owner, fn, *args, on_done, on_fail, on_progress=None, **kwargs):
@@ -53,14 +101,20 @@ def start_task(owner, fn, *args, on_done, on_fail, on_progress=None, **kwargs):
         relay.progress.connect(on_progress)
     relay.finished.connect(on_done)
     relay.failed.connect(on_fail)
-    thread.finished.connect(relay.deleteLater)
     task.finished.connect(thread.quit)
     task.failed.connect(thread.quit)
     # uma tarefa pode começar outra ao terminar: as anteriores ficam guardadas até a thread parar de
     # verdade (destruir uma QThread em execução derruba o programa)
+    for old in [x for x in _ALIVE if x[1].isFinished()]:  # de telas que fecharam antes de a tarefa acabar
+        old[1].wait(); _ALIVE.discard(old)
     running = owner.__dict__.setdefault("_running_tasks", set())
-    running.add((task, thread))
-    thread.finished.connect(lambda: running.discard((task, thread)))
+    running.add((task, thread)); _ALIVE.add((task, thread))
+
+    def release():
+        thread.wait()  # "finished" é emitido um instante antes de a thread parar
+        running.discard((task, thread)); _ALIVE.discard((task, thread))
+    relay.release = release
+    thread.finished.connect(relay.cleanup, Qt.QueuedConnection)
     owner._task, owner._thread = task, thread
     thread.start()
     return thread

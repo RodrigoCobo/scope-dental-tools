@@ -1,8 +1,8 @@
 {
  "key": "scanbody",
- "version": "0.2.0",
+ "version": "0.3.0",
  "icon": "crosshair-simple",
- "min_scope": "0.3.0",
+ "min_scope": "0.3.1",
  "name": {
   "en": "Swap scanbody",
   "pt-BR": "Trocar scanbody",
@@ -180,7 +180,14 @@
    "libs.remove.confirm": "Remove “{name}” from the library?",
    "libs.folder": "Library folder: {path}",
    "libs.pick": "Choose the library folder",
-   "libs.pickfile": "Library archive"
+   "libs.pickfile": "Library archive",
+   "area.click": "Click on it",
+   "area.paint": "Paint the area",
+   "area.size": "Brush",
+   "area.clear": "Clear",
+   "area.go": "Search here",
+   "area.hint": "Drag over the scanbody to paint it. Ctrl erases. Drag outside the arch to rotate.",
+   "area.none": "No scanbody matches in the painted area. Paint the whole scanbody, including its top, and try again."
   },
   "pt-BR": {
    "loading.open": "Abrindo a arcada…",
@@ -310,7 +317,14 @@
    "libs.remove.confirm": "Remover “{name}” da biblioteca?",
    "libs.folder": "Pasta das bibliotecas: {path}",
    "libs.pick": "Escolha a pasta da biblioteca",
-   "libs.pickfile": "Arquivo da biblioteca"
+   "libs.pickfile": "Arquivo da biblioteca",
+   "area.click": "Clicar nele",
+   "area.paint": "Pintar a área",
+   "area.size": "Pincel",
+   "area.clear": "Limpar",
+   "area.go": "Procurar aqui",
+   "area.hint": "Arraste sobre o scanbody para pintar. Ctrl apaga. Arraste fora da arcada para girar.",
+   "area.none": "Nenhum scanbody encaixou na área pintada. Pinte o scanbody inteiro, com o topo, e tente de novo."
   },
   "pt-PT": {
    "loading.open": "A abrir a arcada…",
@@ -440,7 +454,14 @@
    "libs.remove.confirm": "Remover “{name}” da biblioteca?",
    "libs.folder": "Pasta das bibliotecas: {path}",
    "libs.pick": "Escolha a pasta da biblioteca",
-   "libs.pickfile": "Ficheiro da biblioteca"
+   "libs.pickfile": "Ficheiro da biblioteca",
+   "area.click": "Clicar nele",
+   "area.paint": "Pintar a área",
+   "area.size": "Pincel",
+   "area.clear": "Limpar",
+   "area.go": "Procurar aqui",
+   "area.hint": "Arraste sobre o scanbody para pintar. Ctrl apaga. Arraste fora da arcada para rodar.",
+   "area.none": "Nenhum scanbody encaixou na área pintada. Pinte o scanbody inteiro, com o topo, e tente novamente."
   },
   "es": {
    "loading.open": "Abriendo la arcada…",
@@ -570,7 +591,14 @@
    "libs.remove.confirm": "¿Quitar «{name}» de la biblioteca?",
    "libs.folder": "Carpeta de bibliotecas: {path}",
    "libs.pick": "Elige la carpeta de la biblioteca",
-   "libs.pickfile": "Archivo de la biblioteca"
+   "libs.pickfile": "Archivo de la biblioteca",
+   "area.click": "Hacer clic",
+   "area.paint": "Pintar el área",
+   "area.size": "Pincel",
+   "area.clear": "Limpiar",
+   "area.go": "Buscar aquí",
+   "area.hint": "Arrastra sobre el scanbody para pintarlo. Ctrl borra. Arrastra fuera de la arcada para girar.",
+   "area.none": "Ningún scanbody encaja en el área pintada. Pinta el scanbody entero, con la parte superior, e inténtalo de nuevo."
   },
   "fr": {
    "loading.open": "Ouverture de l'arcade…",
@@ -700,7 +728,14 @@
    "libs.remove.confirm": "Supprimer « {name} » de la bibliothèque ?",
    "libs.folder": "Dossier des bibliothèques : {path}",
    "libs.pick": "Choisissez le dossier de la bibliothèque",
-   "libs.pickfile": "Archive de la bibliothèque"
+   "libs.pickfile": "Archive de la bibliothèque",
+   "area.click": "Cliquer dessus",
+   "area.paint": "Peindre la zone",
+   "area.size": "Pinceau",
+   "area.clear": "Effacer",
+   "area.go": "Chercher ici",
+   "area.hint": "Glissez sur le scanbody pour le peindre. Ctrl efface. Glissez hors de l'arcade pour tourner.",
+   "area.none": "Aucun scanbody ne correspond dans la zone peinte. Peignez tout le scanbody, sommet compris, et réessayez."
   },
   "de": {
    "loading.open": "Kiefer wird geöffnet…",
@@ -830,7 +865,14 @@
    "libs.remove.confirm": "„{name}“ aus der Bibliothek entfernen?",
    "libs.folder": "Bibliotheksordner: {path}",
    "libs.pick": "Bibliotheksordner wählen",
-   "libs.pickfile": "Bibliotheksarchiv"
+   "libs.pickfile": "Bibliotheksarchiv",
+   "area.click": "Anklicken",
+   "area.paint": "Bereich malen",
+   "area.size": "Pinsel",
+   "area.clear": "Löschen",
+   "area.go": "Hier suchen",
+   "area.hint": "Über den Scanbody ziehen, um ihn zu bemalen. Strg radiert. Außerhalb des Kiefers ziehen, um zu drehen.",
+   "area.none": "Kein Scanbody passt im bemalten Bereich. Bemalen Sie den ganzen Scanbody mit der Oberseite und versuchen Sie es erneut."
   },
   "it": {
    "loading.open": "Apertura dell'arcata…",
@@ -960,7 +1002,14 @@
    "libs.remove.confirm": "Rimuovere «{name}» dalla libreria?",
    "libs.folder": "Cartella delle librerie: {path}",
    "libs.pick": "Scegli la cartella della libreria",
-   "libs.pickfile": "Archivio della libreria"
+   "libs.pickfile": "Archivio della libreria",
+   "area.click": "Fai clic",
+   "area.paint": "Dipingi l'area",
+   "area.size": "Pennello",
+   "area.clear": "Pulisci",
+   "area.go": "Cerca qui",
+   "area.hint": "Trascina sullo scanbody per dipingerlo. Ctrl cancella. Trascina fuori dall'arcata per ruotare.",
+   "area.none": "Nessuno scanbody combacia nell'area dipinta. Dipingi tutto lo scanbody, compresa la cima, e riprova."
   },
   "ru": {
    "loading.open": "Открытие дуги…",
@@ -1090,7 +1139,14 @@
    "libs.remove.confirm": "Удалить «{name}» из библиотеки?",
    "libs.folder": "Папка библиотек: {path}",
    "libs.pick": "Выберите папку библиотеки",
-   "libs.pickfile": "Архив библиотеки"
+   "libs.pickfile": "Архив библиотеки",
+   "area.click": "Щёлкнуть",
+   "area.paint": "Закрасить область",
+   "area.size": "Кисть",
+   "area.clear": "Очистить",
+   "area.go": "Искать здесь",
+   "area.hint": "Проведите по сканбоди, чтобы закрасить его. Ctrl стирает. Тяните вне дуги, чтобы вращать.",
+   "area.none": "В закрашенной области ничего не подошло. Закрасьте весь сканбоди вместе с верхом и повторите."
   },
   "uk": {
    "loading.open": "Відкриття дуги…",
@@ -1220,7 +1276,14 @@
    "libs.remove.confirm": "Видалити «{name}» з бібліотеки?",
    "libs.folder": "Папка бібліотек: {path}",
    "libs.pick": "Оберіть папку бібліотеки",
-   "libs.pickfile": "Архів бібліотеки"
+   "libs.pickfile": "Архів бібліотеки",
+   "area.click": "Клацнути",
+   "area.paint": "Зафарбувати область",
+   "area.size": "Пензель",
+   "area.clear": "Очистити",
+   "area.go": "Шукати тут",
+   "area.hint": "Проведіть по сканбоді, щоб зафарбувати його. Ctrl стирає. Тягніть поза дугою, щоб обертати.",
+   "area.none": "У зафарбованій області нічого не підійшло. Зафарбуйте весь сканбоді разом з верхом і спробуйте ще раз."
   },
   "zh": {
    "loading.open": "正在打开牙弓…",
@@ -1350,7 +1413,14 @@
    "libs.remove.confirm": "要从库中移除“{name}”吗？",
    "libs.folder": "库文件夹：{path}",
    "libs.pick": "选择库文件夹",
-   "libs.pickfile": "库压缩包"
+   "libs.pickfile": "库压缩包",
+   "area.click": "点击",
+   "area.paint": "涂画区域",
+   "area.size": "画笔",
+   "area.clear": "清除",
+   "area.go": "在此查找",
+   "area.hint": "在扫描杆上拖动进行涂画。按住 Ctrl 擦除。在牙弓外拖动可旋转。",
+   "area.none": "涂画区域内没有匹配的扫描杆。请涂满整个扫描杆（包括顶部）后重试。"
   },
   "ja": {
    "loading.open": "歯列を開いています…",
@@ -1480,7 +1550,14 @@
    "libs.remove.confirm": "「{name}」をライブラリから削除しますか？",
    "libs.folder": "ライブラリフォルダ：{path}",
    "libs.pick": "ライブラリのフォルダを選択",
-   "libs.pickfile": "ライブラリのアーカイブ"
+   "libs.pickfile": "ライブラリのアーカイブ",
+   "area.click": "クリック",
+   "area.paint": "範囲を塗る",
+   "area.size": "ブラシ",
+   "area.clear": "消去",
+   "area.go": "ここを検索",
+   "area.hint": "スキャンボディ上をドラッグして塗ります。Ctrl で消去。歯列の外をドラッグすると回転します。",
+   "area.none": "塗った範囲に一致するスキャンボディがありません。上面を含めて全体を塗り、もう一度お試しください。"
   },
   "ko": {
    "loading.open": "악궁을 여는 중…",
@@ -1610,7 +1687,14 @@
    "libs.remove.confirm": "라이브러리에서 “{name}”을(를) 삭제하시겠습니까?",
    "libs.folder": "라이브러리 폴더: {path}",
    "libs.pick": "라이브러리 폴더 선택",
-   "libs.pickfile": "라이브러리 압축 파일"
+   "libs.pickfile": "라이브러리 압축 파일",
+   "area.click": "클릭",
+   "area.paint": "영역 칠하기",
+   "area.size": "브러시",
+   "area.clear": "지우기",
+   "area.go": "여기서 찾기",
+   "area.hint": "스캔바디 위를 드래그해 칠하세요. Ctrl로 지웁니다. 악궁 밖을 드래그하면 회전합니다.",
+   "area.none": "칠한 영역에 맞는 스캔바디가 없습니다. 윗면을 포함해 전체를 칠한 뒤 다시 시도하세요."
   }
  },
  "requires": [

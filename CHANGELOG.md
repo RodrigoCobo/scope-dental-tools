@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.3.1
+
+**Scanbody swap**
+* Wide scan bars are found even when the scanner exports flat faces with few points.
+* Paint the area: in "Add scanbody", paint over the scanbody and the program searches only there. Clicking on it now also finds wide scan bars.
+* Bars with the same shape in several systems get the same system across the whole arch.
+* The arch opens fully framed in occlusal view when the search ends.
+
+**Occlusal adjustment**
+* Tilted scanbodies are also found and left out of the calculation.
+* A warning appears when, without the scanbodies, almost no tooth touches the other arch and the bite has little to rest on.
+
+**Stability**
+* Swapping scanbodies, opening the tool and opening the library list no longer freeze the window, even on slower computers.
+* Closing Scope during a search exits cleanly, and a file being saved finishes writing first.
+
 ## 0.3.0
 
 **Scope is now a hub**
