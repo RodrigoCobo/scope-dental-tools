@@ -110,6 +110,8 @@ def prepare(mesh: trimesh.Trimesh) -> trimesh.Trimesh:
         m = set_finish(m if m.is_watertight else _stitch(m), lines)
     if not m.is_watertight:
         trimesh.repair.fill_holes(m)
+    if not m.is_watertight:
+        m = set_finish(_cap(m), finish_lines(m))
     trimesh.repair.fix_normals(m)
     if not m.is_watertight:
         raise BarError("implantbar.err.open")
@@ -188,6 +190,25 @@ def _stitch(m, reach=0.6):
     if not new:
         return m
     return set_finish(trimesh.Trimesh(v, np.vstack([m.faces, new]), process=False), lines)
+
+
+def _cap(m):
+    """Fecha o que sobrou aberto: tira faces de arestas com mais de duas faces e tampa cada furo com um leque."""
+    k = np.sort(m.edges, axis=1)
+    _, inv, n = np.unique(k, axis=0, return_inverse=True, return_counts=True)
+    bad = (n[inv.ravel()] > 2).reshape(-1, 3).any(axis=1)
+    m = trimesh.Trimesh(m.vertices, m.faces[~bad], process=False, metadata=m.metadata)
+    m.remove_unreferenced_vertices()
+    v, f = [m.vertices], [m.faces]
+    at = len(m.vertices)
+    for ring in _loops(m):
+        c = m.vertices[ring].mean(axis=0)
+        v.append(c[None]); nxt = np.roll(ring, -1)
+        f.append(np.column_stack([nxt, ring, np.full(len(ring), at)]))
+        at += 1
+    out = trimesh.Trimesh(np.vstack(v), np.vstack(f), process=False, metadata=m.metadata)
+    out.merge_vertices()
+    return out
 
 
 def _refine(m, edge=0.6, most=900_000):

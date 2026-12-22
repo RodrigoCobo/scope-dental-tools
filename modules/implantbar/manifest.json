@@ -1,6 +1,6 @@
 {
  "key": "implantbar",
- "version": "1.0.0",
+ "version": "1.0.1",
  "icon": "layers",
  "entry": "scope.gui.implantbar_view:BarView",
  "min_scope": "0.4.0",

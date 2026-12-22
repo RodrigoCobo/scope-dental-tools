@@ -1,5 +1,9 @@
 # Changelog
 
+## Bar-I 1.0.1
+
+* Opens CAD files with small mesh defects, closing them automatically instead of showing an error.
+
 ## 0.4.0
 
 **New module: Bar-I**
