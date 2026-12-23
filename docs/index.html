@@ -3,11 +3,32 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Scope · Dental Tools</title>
-<meta name="description" content="Scope: auxiliary tools for dental labs and clinics. Download for Windows.">
-<meta property="og:title" content="Scope · Dental Tools">
-<meta property="og:description" content="Auxiliary tools for dental labs and clinics. Free download for Windows.">
+<!-- head: tools/build_site.py -->
+<title>Scope Dental Tools · free dental lab software for Windows</title>
+<meta name="description" content="Auxiliary tools for dental labs and clinics, together in one program. Free and open source. Scanbody swap · Occlusal adjustment · Bar-I.">
+<link rel="canonical" href="https://rodrigocobo.github.io/scope-dental-tools/">
+<link rel="alternate" hreflang="en" href="https://rodrigocobo.github.io/scope-dental-tools/">
+<link rel="alternate" hreflang="pt-BR" href="https://rodrigocobo.github.io/scope-dental-tools/pt-br/">
+<link rel="alternate" hreflang="pt-PT" href="https://rodrigocobo.github.io/scope-dental-tools/pt-pt/">
+<link rel="alternate" hreflang="es" href="https://rodrigocobo.github.io/scope-dental-tools/es/">
+<link rel="alternate" hreflang="fr" href="https://rodrigocobo.github.io/scope-dental-tools/fr/">
+<link rel="alternate" hreflang="de" href="https://rodrigocobo.github.io/scope-dental-tools/de/">
+<link rel="alternate" hreflang="it" href="https://rodrigocobo.github.io/scope-dental-tools/it/">
+<link rel="alternate" hreflang="ru" href="https://rodrigocobo.github.io/scope-dental-tools/ru/">
+<link rel="alternate" hreflang="uk" href="https://rodrigocobo.github.io/scope-dental-tools/uk/">
+<link rel="alternate" hreflang="zh" href="https://rodrigocobo.github.io/scope-dental-tools/zh/">
+<link rel="alternate" hreflang="ja" href="https://rodrigocobo.github.io/scope-dental-tools/ja/">
+<link rel="alternate" hreflang="ko" href="https://rodrigocobo.github.io/scope-dental-tools/ko/">
+<link rel="alternate" hreflang="x-default" href="https://rodrigocobo.github.io/scope-dental-tools/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Scope Dental Tools">
+<meta property="og:title" content="Scope Dental Tools · free dental lab software for Windows">
+<meta property="og:description" content="Auxiliary tools for dental labs and clinics, together in one program. Free and open source. Scanbody swap · Occlusal adjustment · Bar-I.">
+<meta property="og:url" content="https://rodrigocobo.github.io/scope-dental-tools/">
 <meta property="og:image" content="https://rodrigocobo.github.io/scope-dental-tools/logo.png">
+<meta name="twitter:card" content="summary">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "SoftwareApplication", "name": "Scope Dental Tools", "alternateName": ["Scope", "Scope · Dental Tools"], "applicationCategory": "HealthApplication", "operatingSystem": "Windows 10, Windows 11", "description": "Auxiliary tools for dental labs and clinics, together in one program. Free and open source. Scanbody swap · Occlusal adjustment · Bar-I.", "url": "https://rodrigocobo.github.io/scope-dental-tools/", "inLanguage": "en", "image": "https://rodrigocobo.github.io/scope-dental-tools/logo.png", "downloadUrl": "https://github.com/RodrigoCobo/scope-dental-tools/releases/latest/download/Scope-Setup.exe", "license": "https://opensource.org/license/mit", "isAccessibleForFree": true, "featureList": ["Scanbody swap", "Occlusal adjustment", "Bar-I"], "offers": {"@type": "Offer", "price": "0", "priceCurrency": "USD"}, "author": {"@type": "Person", "name": "Rodrigo Pereira Cobo", "url": "https://github.com/RodrigoCobo"}, "sameAs": ["https://github.com/RodrigoCobo/scope-dental-tools"]}</script>
+<!-- /head -->
 <link rel="icon" href="logo.png">
 <style>
 :root{--bg:#0b1414;--bg2:#0f1d1d;--card:rgba(255,255,255,.035);--line:rgba(255,255,255,.08);--text:#eef3f2;--muted:#93a6a2;--acc:#2aa595;--acc2:#3cc4b1}
@@ -99,52 +120,52 @@ dialog input[type=range]{width:100%;accent-color:var(--acc)}
 dialog code{display:block;font-size:12px;color:var(--muted);overflow-wrap:anywhere;margin:12px 0}
 dialog .cup{justify-content:center;width:100%}
 dialog .x{position:absolute;right:10px;top:10px;width:36px;height:36px;border:0;background:none;color:var(--muted);font-size:22px;cursor:pointer}
+h1 .eb{display:block;letter-spacing:4px;line-height:1.4;margin-top:12px}
 </style>
 </head>
 <body>
 <div class="page">
 <div class="glow"></div><div class="grid"></div>
 <header>
-  <img src="logo.png" alt=""><b>Scope</b><span class="sp"></span>
+  <img src="logo.png" alt="Scope Dental Tools"><b>Scope</b><span class="sp"></span>
   <select id="lang" aria-label="Language"></select>
   <a class="gh" href="https://github.com/RodrigoCobo/scope-dental-tools" aria-label="GitHub"><svg viewBox="0 0 16 16" width="18" height="18" fill="currentColor"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38v-1.33c-2.23.48-2.7-1.07-2.7-1.07-.36-.92-.89-1.17-.89-1.17-.73-.5.05-.49.05-.49.8.06 1.23.83 1.23.83.72 1.22 1.87.87 2.33.66.07-.52.28-.87.5-1.07-1.78-.2-3.65-.89-3.65-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82a7.6 7.6 0 0 1 4 0c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48v2.2c0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8z"/></svg><span>GitHub</span></a>
 </header>
 <main>
   <div>
-    <div class="eb">DENTAL TOOLS</div>
-    <h1>Scope</h1>
-    <p class="lead" data-t="lead"></p>
+    <h1>Scope <small class="eb">DENTAL TOOLS</small></h1>
+    <p class="lead" data-t="lead">Auxiliary tools for dental labs and clinics, together in one program. Free and open source.</p>
     <div class="cta">
       <a class="btn" id="dl" href="https://github.com/RodrigoCobo/scope-dental-tools/releases/latest/download/Scope-Setup.exe">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m0 0l-5-5m5 5l5-5M4 19h16"/></svg>
-        <span data-t="dl"></span>
+        <span data-t="dl">Download for Windows</span>
       </a>
-      <div class="meta"><span data-t="req"></span><br><span id="ver"></span> · <a href="https://github.com/RodrigoCobo/scope-dental-tools/releases" data-t="all"></a></div>
+      <div class="meta"><span data-t="req">Windows 10 or 11 · 64 bit</span><br><span id="ver"></span> · <a href="https://github.com/RodrigoCobo/scope-dental-tools/releases" data-t="all">All versions</a></div>
     </div>
   </div>
   <div class="hero"><div class="ring"></div><div class="ring r2"></div><img src="logo.png" alt="Scope"></div>
 </main>
 <section>
   <div class="video" id="vid" role="button" tabindex="0" aria-label="Play">
-    <img id="vthumb" alt="">
+    <img id="vthumb" alt="Scope Dental Tools">
     <span class="play"><svg viewBox="0 0 24 24"><path d="M8 5.5v13l11-6.5z" fill="currentColor"/></svg></span>
   </div>
 </section>
 <section>
-  <h2 data-t="tools"></h2>
+  <h2 data-t="tools">Tools</h2>
   <div class="cards">
-    <div class="card"><div class="ic">🦷</div><b><span data-t="t1"></span><span class="tag" data-t="avail"></span></b><p data-t="t1d"></p></div>
-    <div class="card"><span class="beta">BETA</span><div class="ic">🦷</div><b><span data-t2="0"></span><span class="tag" data-t="avail"></span></b><p data-t2="1"></p></div>
-    <div class="card"><div class="ic">🦷</div><b><span>Bar-I</span><span class="tag" data-t="avail"></span></b><p data-t3></p></div>
-    <div class="card"><div class="ic">🧭</div><b data-t="soon"></b><p data-t="soond"></p></div>
+    <div class="card"><div class="ic">🦷</div><b><span data-t="t1">Scanbody swap</span><span class="tag" data-t="avail">Available</span></b><p data-t="t1d">Finds the scanbodies on the scanned arch, identifies the model and swaps it for another one while keeping the implant position.</p></div>
+    <div class="card"><span class="beta">BETA</span><div class="ic">🦷</div><b><span data-t2="0">Occlusal adjustment</span><span class="tag" data-t="avail">Available</span></b><p data-t2="1">Open the upper and lower scans and Scope seats the lower arch in occlusion with the upper, showing where the teeth touch.</p></div>
+    <div class="card"><div class="ic">🦷</div><b><span>Bar-I</span><span class="tag" data-t="avail">Available</span></b><p data-t3>Creates bars for fixed prostheses, on implants or on teeth, and gives you two files: the anatomy and the bar.</p></div>
+    <div class="card"><div class="ic">🧭</div><b data-t="soon">More tools on the way</b><p data-t="soond">New tools arrive through the automatic updates of the program.</p></div>
   </div>
 </section>
 <section>
-  <h2 data-t="how"></h2>
-  <div class="steps"><div data-t="s1"></div><div data-t="s2"></div><div data-t="s3"></div></div>
+  <h2 data-t="how">How to install</h2>
+  <div class="steps"><div data-t="s1">Download the installer and open it.</div><div data-t="s2">Follow the steps; at the end you can create a desktop shortcut.</div><div data-t="s3">Scope checks for updates by itself every time it opens.</div></div>
 </section>
-<dialog id="donate" aria-labelledby="dh"><button class="x" id="dx" aria-label="Close">×</button><h3 id="dh" data-d="0" tabindex="-1" autofocus></h3><p data-d="1"></p><canvas id="dq"></canvas><label class="amt"><input id="da" inputmode="decimal" autocomplete="off" maxlength="17"><b>BTC</b></label><input type="range" id="ds" min="0" max="12" value="3"><code id="daddr"></code><button class="cup" id="dc"></button></dialog>
-<footer><button class="cup" id="dopen"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9h13v6a5 5 0 0 1-5 5H9a5 5 0 0 1-5-5z"/><path d="M17 10h1.5a2.5 2.5 0 0 1 0 5H17M8 3v3M12.5 3v3"/></svg><span data-d="0"></span></button><br><br><span data-t="by"></span> <b>Rodrigo Pereira Cobo</b> · <a href="https://www.linkedin.com/in/rodrigo-pereira-cobo-ba6123266/">LinkedIn</a> · <a href="https://github.com/RodrigoCobo">GitHub</a><br><br><span data-t="free"></span></footer>
+<dialog id="donate" aria-labelledby="dh"><button class="x" id="dx" aria-label="Close">×</button><h3 id="dh" data-d="0" tabindex="-1" autofocus>Buy me a coffee</h3><p data-d="1">Scope is free. If it helps your work, you can support it with Bitcoin.</p><canvas id="dq"></canvas><label class="amt"><input id="da" inputmode="decimal" autocomplete="off" maxlength="17"><b>BTC</b></label><input type="range" id="ds" min="0" max="12" value="3"><code id="daddr"></code><button class="cup" id="dc"></button></dialog>
+<footer><button class="cup" id="dopen"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9h13v6a5 5 0 0 1-5 5H9a5 5 0 0 1-5-5z"/><path d="M17 10h1.5a2.5 2.5 0 0 1 0 5H17M8 3v3M12.5 3v3"/></svg><span data-d="0">Buy me a coffee</span></button><br><br><span data-t="by">Developed by</span> <b>Rodrigo Pereira Cobo</b> · <a href="https://www.linkedin.com/in/rodrigo-pereira-cobo-ba6123266/">LinkedIn</a> · <a href="https://github.com/RodrigoCobo">GitHub</a><br><br><span data-t="free">Free and open source software under the MIT license.</span></footer>
 </div>
 <script>
 const L={
@@ -165,10 +186,10 @@ const T3={"en": "Creates bars for fixed prostheses, on implants or on teeth, and
 const K=["name","lead","dl","req","all","tools","t1","avail","t1d","soon","soond","how","s1","s2","s3","by","free","ver"];
 const sel=document.getElementById("lang");
 for(const c in L){const o=document.createElement("option");o.value=c;o.textContent=L[c][0];sel.appendChild(o)}
-function pick(){const s=localStorage.getItem("lang");if(s&&L[s])return s;for(const l of navigator.languages||[navigator.language]){if(L[l])return l;if(l.startsWith("pt"))return l.includes("PT")?"pt-PT":"pt-BR";const b=l.split("-")[0];if(L[b])return b}return "en"}
+function pick(){const p=document.documentElement.dataset.page;if(p)return p;const s=localStorage.getItem("lang");if(s&&L[s])return s;for(const l of navigator.languages||[navigator.language]){if(L[l])return l;if(l.startsWith("pt"))return l.includes("PT")?"pt-PT":"pt-BR";const b=l.split("-")[0];if(L[b])return b}return "en"}
 let ver="";
 function apply(c){const v=L[c];document.documentElement.lang=c;sel.value=c;document.querySelectorAll("[data-t]").forEach(e=>{e.textContent=v[K.indexOf(e.dataset.t)]});document.querySelectorAll("[data-t2]").forEach(e=>{e.textContent=(T2[c]||T2.en)[+e.dataset.t2]});document.querySelectorAll("[data-d]").forEach(e=>{e.textContent=(D[c]||D.en)[+e.dataset.d]});document.querySelector("[data-t3]").textContent=T3[c]||T3.en;document.getElementById("ver").textContent=ver?v[17]+" "+ver:""}
-sel.onchange=()=>{localStorage.setItem("lang",sel.value);apply(sel.value)};
+sel.onchange=()=>{const c=sel.value;localStorage.setItem("lang",c);location.href=(document.documentElement.dataset.page?"../":"./")+(c==="en"?"":c.toLowerCase()+"/")};
 const D={"en": ["Buy me a coffee", "Scope is free. If it helps your work, you can support it with Bitcoin.", "Amount", "Any amount", "Copy address", "Copied"], "pt-BR": ["Pague-me um café", "O Scope é gratuito. Se ele ajuda no seu trabalho, você pode apoiar com Bitcoin.", "Valor", "Qualquer valor", "Copiar endereço", "Copiado"], "pt-PT": ["Pague-me um café", "O Scope é gratuito. Se ajuda no seu trabalho, pode apoiar com Bitcoin.", "Valor", "Qualquer valor", "Copiar endereço", "Copiado"], "es": ["Invítame a un café", "Scope es gratuito. Si le ayuda en su trabajo, puede apoyarlo con Bitcoin.", "Importe", "Cualquier importe", "Copiar dirección", "Copiado"], "fr": ["Offrez-moi un café", "Scope est gratuit. S'il vous aide dans votre travail, vous pouvez le soutenir en Bitcoin.", "Montant", "Montant libre", "Copier l'adresse", "Copié"], "de": ["Spendiere mir einen Kaffee", "Scope ist kostenlos. Wenn es Ihnen hilft, können Sie es mit Bitcoin unterstützen.", "Betrag", "Beliebiger Betrag", "Adresse kopieren", "Kopiert"], "it": ["Offrimi un caffè", "Scope è gratuito. Se ti aiuta nel lavoro, puoi sostenerlo con Bitcoin.", "Importo", "Importo libero", "Copia indirizzo", "Copiato"], "ru": ["Угостить кофе", "Scope бесплатен. Если он помогает вам в работе, его можно поддержать в Bitcoin.", "Сумма", "Любая сумма", "Копировать адрес", "Скопировано"], "uk": ["Пригостити кавою", "Scope безкоштовний. Якщо він допомагає вам у роботі, його можна підтримати в Bitcoin.", "Сума", "Будь-яка сума", "Копіювати адресу", "Скопійовано"], "zh": ["请我喝杯咖啡", "Scope 完全免费。如果它对您的工作有帮助，可以用比特币支持。", "金额", "任意金额", "复制地址", "已复制"], "ja": ["コーヒーをおごる", "Scope は無料です。お役に立てたら、ビットコインで支援できます。", "金額", "金額自由", "アドレスをコピー", "コピーしました"], "ko": ["커피 한 잔 사주기", "Scope는 무료입니다. 도움이 되었다면 비트코인으로 후원할 수 있습니다.", "금액", "자유 금액", "주소 복사", "복사됨"]};
 const BTC="bc1qt70xftqksp7ucsndfnavwpyuzfwjxrclwewgxg",SATS=[0,1e4,2e4,3e4,5e4,1e5,2e5,3e5,5e5,1e6,2e6,5e6,1e7],$=i=>document.getElementById(i);
 function uri(n){return "bitcoin:"+BTC+(n?"?amount="+Math.floor(n/1e8)+"."+String(n%1e8).padStart(8,"0"):"")}
