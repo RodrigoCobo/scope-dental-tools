@@ -17,13 +17,13 @@ import numpy as np
 
 from .analysis import AnalysisSettings, OcclusionReport
 from .i18n import num, t
-from .occlusion import occlusal_direction
+from .occlusion import occlusal_axis
 from .views import view_frame
 
 ACCENT = "#1E9E8F"
 
 
-PROXIMITY_RANGE = 0.5  # mm: até onde a cor vai (azul); além disso, a cor da arcada
+PROXIMITY_RANGE = 0.2  # mm: até onde a cor vai (azul); além disso, a cor da arcada
 
 
 def contact_colors(signed: np.ndarray, settings: AnalysisSettings, jaw: str) -> np.ndarray:
@@ -43,6 +43,11 @@ def render_views(upper, lower, fields, settings: AnalysisSettings, size=(900, 68
     import pyvista as pv
 
     f = view_frame(upper, lower)
+    f.up = occlusal_axis(lower)[1]  # na hemiarcada, o plano das cúspides (o da malha inteira sai torto)
+    f.lateral = f.lateral - (f.lateral @ f.up) * f.up
+    f.lateral /= np.linalg.norm(f.lateral)
+    side = np.cross(f.lateral, f.up)
+    f.front = side if side @ f.front > 0 else -side
     polys = {}
     for k, mesh in (("upper", upper), ("lower", lower)):
         p = pv.wrap(mesh).compute_normals(split_vertices=False, consistent_normals=False, auto_orient_normals=False)
@@ -64,8 +69,8 @@ def render_views(upper, lower, fields, settings: AnalysisSettings, size=(900, 68
         pl.close()
         return img
 
-    _, occ_up = occlusal_direction(upper)
-    _, occ_lo = occlusal_direction(lower)
+    _, occ_up = occlusal_axis(upper)
+    _, occ_lo = occlusal_axis(lower)
     return [shot(["upper"], occ_up, f.front),
             shot(["lower"], occ_lo, f.front),
             # um pouco abaixo do plano oclusal: de cima veríamos o "oco" do escaneamento superior
@@ -203,7 +208,7 @@ def build(path, data: dict, settings: AnalysisSettings | None = None) -> Path:
         (t("rep.contacts"), lambda r: f"{r.contact_count}"),
         (t("rep.area"), lambda r: f"{num(r.contact_area, 1)} {un['mm2']}"),
         (t("rep.maxpen"), lambda r: f"{r.max_penetration * 1000:.0f} {un['um']}"),
-        (t("rep.balance"), _balance),
+        (t("rep.balance"), lambda r: "–" if data.get("hemi") else _balance(r)),
     ]
     text(12, ty, 78, 6, t("rep.metric"), 9, True, ACCENT)
     text(92, ty, 28, 6, t("rep.before"), 9, True, "#8a8a8a")

@@ -176,12 +176,14 @@ def quality_band(score: float) -> str:
 
 
 def analyze(upper: trimesh.Trimesh, lower: trimesh.Trimesh, settings: AnalysisSettings | None = None,
-            fields: dict[str, JawField] | None = None) -> tuple[OcclusionReport, dict[str, JawField]]:
+            fields: dict[str, JawField] | None = None, frame: tuple | None = None
+            ) -> tuple[OcclusionReport, dict[str, JawField]]:
     """Calcula contatos e métricas. Os contatos são medidos na arcada inferior
-    (cada contato aparece nas duas arcadas; contar em uma evita duplicar)."""
+    (cada contato aparece nas duas arcadas; contar em uma evita duplicar). `frame`: o resultado de `lateral_axis`,
+    se já for conhecido."""
     settings = settings or AnalysisSettings()
     fields = fields or signed_fields(upper, lower, max(5.0, settings.proximity_range * 2))
-    center, axis = lateral_axis(upper, lower)
+    center, axis = frame or lateral_axis(upper, lower)
     contacts = find_contacts("lower", lower, fields["lower"], settings, center, axis)
 
     loads = np.array([c.area * max(c.max_penetration, settings.contact_threshold) for c in contacts])

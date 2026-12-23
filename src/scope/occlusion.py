@@ -452,7 +452,7 @@ class _Problem:
         return float(max(0.0, -d.min())) if len(d) else 0.0
 
     def pattern(self, base: np.ndarray, steps=(2.0, 1.0, 0.5, 0.25), limit_from: np.ndarray | None = None,
-                quick: bool = False, through: float = 20.0) -> tuple[float, np.ndarray]:
+                quick: bool = False, through: float = 20.0, on_move=None) -> tuple[float, np.ndarray]:
         """Busca 3D por padrões em volta de uma pose: giro no plano, duas inclinações e deslizamento no plano,
         com passos que diminuem (mm e graus). Cada avaliação assenta a inferior e mede o custo 3D. Alcança
         bacias a alguns mm/graus de distância, onde o Powell (passos pequenos) para no primeiro degrau.
@@ -506,6 +506,8 @@ class _Problem:
                     if c < best - 1e-5:
                         best, bm, x = c, m, x + d * st
                         improved = True
+                        if on_move is not None:  # cada melhora: a tela mostra a inferior andando
+                            on_move(bm)
                         break
         return best, bm
 
@@ -772,3 +774,55 @@ def suggest_mode(upper: trimesh.Trimesh, lower: trimesh.Trimesh, local_reach: fl
     if len(finite) > 20 and finite.min() > -max_penetration and np.quantile(finite, 0.01) <= local_reach:
         return "local"
     return "global"
+
+
+# ---------- oclusal de cada arcada ----------
+OCC_CELL = 4.0  # mm: trecho do arco em que se mede a altura
+OCC_DEPTH = 2.2  # mm abaixo do ponto mais alto do trecho: cúspides e fossas; abaixo disso é parede e gengiva
+OCC_FACING = 0.35  # a face precisa olhar para a outra arcada (cosseno com a direção oclusal)
+
+
+def occlusal_axis(mesh) -> tuple[np.ndarray, np.ndarray]:
+    """(centróide, direção oclusal) pelo plano das cúspides: parte da soma das normais (a malha é aberta na base, então
+    a soma aponta para os dentes) e ajusta o plano nos pontos da pré-pintura. Serve também para hemiarcadas, em que o
+    plano da malha inteira (`occlusal_direction`) sai inclinado pela forma alongada e pelo palato."""
+    v = np.asarray(mesh.vertices, float)
+    c = v.mean(0)
+    a = (mesh.face_normals * mesh.area_faces[:, None]).sum(0)
+    a /= np.linalg.norm(a)
+    for _ in range(2):
+        p = v[occlusal_mask(mesh, (c, a))]
+        if len(p) < 50:
+            break
+        n = np.linalg.svd(p - p.mean(0), full_matrices=False)[2][2]
+        a = n if n @ a > 0 else -n
+    return c, a
+
+
+def occlusal_mask(mesh, frame=None) -> np.ndarray:
+    """Pré-pintura da oclusal: em cada trecho de OCC_CELL mm do arco (no plano oclusal), os vértices até OCC_DEPTH abaixo
+    do mais alto, virados para a outra arcada. Trecho por trecho segue a curva do arco, coisa que um corte único de
+    altura não faz."""
+    v = np.asarray(mesh.vertices, float)
+    c, occ = frame if frame is not None else occlusal_axis(mesh)
+    n = np.asarray(mesh.vertex_normals, float)
+    h = (v - c) @ occ
+    e1, e2 = plane_basis(occ)
+    cell = np.floor(np.c_[v @ e1, v @ e2] / OCC_CELL).astype(np.int64)
+    key = cell[:, 0] * 100003 + cell[:, 1]
+    _, inv = np.unique(key, return_inverse=True)
+    top = np.full(inv.max() + 1, -np.inf)
+    np.maximum.at(top, inv, h)
+    # um trecho só de gengiva (bem abaixo dos vizinhos) não é oclusal: compara com o mais alto num raio de 2 trechos
+    from scipy.spatial import cKDTree
+    uniq = np.unique(key)
+    pos = np.c_[uniq // 100003, uniq % 100003].astype(float)
+    pos[pos[:, 1] > 50000, 1] -= 100003
+    pos[:, 0] += (uniq % 100003 > 50000)  # desfaz o arredondamento do resto negativo
+    near = cKDTree(pos).query_ball_point(pos, 2.5)
+    around = np.array([top[k].max() for k in near])
+    tooth = top > around - 3.0
+    # referência suave: média dos trechos de dente vizinhos (um corte por trecho corta o dente em faixas)
+    near1 = cKDTree(pos).query_ball_point(pos, 1.5)
+    ref = np.array([top[[q for q in k if tooth[q]]].mean() if tooth[k].any() else top[i] for i, k in enumerate(near1)])
+    return (h >= ref[inv] - OCC_DEPTH) & (n @ occ > OCC_FACING) & tooth[inv]

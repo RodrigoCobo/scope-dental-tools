@@ -251,12 +251,19 @@ def find(mesh: trimesh.Trimesh, up: np.ndarray) -> list[tuple[np.ndarray, np.nda
 def strip(mesh: trimesh.Trimesh, up: np.ndarray) -> tuple[trimesh.Trimesh, int]:
     """Cópia da malha sem os scanbodies (a coluna até COLUMN abaixo do topo) e quantos eram; sem scanbody, a
     própria malha."""
+    out, n, _ = strip_index(mesh, up)
+    return out, n
+
+
+def strip_index(mesh: trimesh.Trimesh, up: np.ndarray) -> tuple[trimesh.Trimesh, int, np.ndarray]:
+    """Como `strip`, e o índice, na malha original, de cada vértice que ficou."""
+    whole = np.arange(len(mesh.vertices))
     try:
         found = find(mesh, up)
     except Exception:  # achar scanbody é ajuda: se falhar, segue com a malha inteira
-        return mesh, 0
+        return mesh, 0, whole
     if not found:
-        return mesh, 0
+        return mesh, 0, whole
     v = np.asarray(mesh.vertices, float)
     bad = np.zeros(len(v), bool)
     for sb in found:
@@ -264,7 +271,8 @@ def strip(mesh: trimesh.Trimesh, up: np.ndarray) -> tuple[trimesh.Trimesh, int]:
     faces = np.asarray(mesh.faces)
     keep = ~bad[faces].any(1)
     if keep.sum() < 0.3 * len(faces):  # sobraria pouco: não é scanbody, é a arcada
-        return mesh, 0
-    out = trimesh.Trimesh(v, faces[keep], process=False)
-    out.remove_unreferenced_vertices()
-    return out, len(found)
+        return mesh, 0, whole
+    ids = np.unique(faces[keep])
+    new = np.zeros(len(v), np.int64)
+    new[ids] = np.arange(len(ids))
+    return trimesh.Trimesh(v[ids], new[faces[keep]], process=False), len(found), ids

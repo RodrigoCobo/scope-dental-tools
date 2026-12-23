@@ -1,5 +1,14 @@
 # Changelog
 
+## Occlusal adjustment 0.4.0
+
+* Drop the two arches and the occlusion is found automatically, from any starting position. The position in the files no longer matters.
+* Works with full arches, partial arches and one of each. Scanbodies on the arch are ignored in the calculation.
+* Tells you when the result is reliable and when to check it, and offers the other possible positions to compare.
+* Fine adjustment of the occlusion height, with the contacts measured again as you change it.
+* Manual correction: paint the areas that should touch and fit again.
+* New simpler screen, with separate views of the upper and lower arches to see the contacts.
+
 ## Bar-I 1.0.1
 
 * Opens CAD files with small mesh defects, closing them automatically instead of showing an error.

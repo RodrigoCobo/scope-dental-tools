@@ -58,6 +58,9 @@ def closest_points_on_triangles(p: np.ndarray, a: np.ndarray, b: np.ndarray, c: 
     return out
 
 
+_WORKERS = max(1, min(4, (__import__("os").cpu_count() or 2) - 1))  # núcleos para as buscas de vizinho
+
+
 class SurfaceDistance:
     """Pré-processa uma superfície para consultas repetidas de distância com sinal."""
 
@@ -76,7 +79,7 @@ class SurfaceDistance:
 
         Boa perto da superfície (é o que importa no refinamento); bem mais barata que `query`.
         """
-        dist, idx = self.tree.query(points, k=1, distance_upper_bound=max_range)
+        dist, idx = self.tree.query(points, k=1, distance_upper_bound=max_range, workers=_WORKERS)
         out = np.full(len(points), np.inf)
         ok = np.isfinite(dist)
         diff = points[ok] - self.vertices[idx[ok]]
@@ -94,7 +97,7 @@ class SurfaceDistance:
     def _query_chunk(self, pts: np.ndarray, max_range: float) -> np.ndarray:
         out = np.full(len(pts), np.inf)
         # margem: o vértice mais próximo pode estar até uma aresta além do ponto mais próximo
-        dist, idx = self.tree.query(pts, k=self.k, distance_upper_bound=max_range * 2 + 1.0)
+        dist, idx = self.tree.query(pts, k=self.k, distance_upper_bound=max_range * 2 + 1.0, workers=_WORKERS)
         if self.k == 1:
             dist, idx = dist[:, None], idx[:, None]
         valid = np.isfinite(dist[:, 0])

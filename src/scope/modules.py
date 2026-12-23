@@ -115,7 +115,8 @@ DEV_FILES = {
     "scanbody": ["scope/scanbody/*.py", "scope/restoration/__init__.py", "scope/restoration/implants.py",
                  "scope/gui/scanbody_view.py", "scope/gui/area_paint.py", "scope/gui/library_view.py"],
     "bite": ["scope/occlusion.py", "scope/heightmap.py", "scope/distance.py", "scope/analysis.py", "scope/views.py",
-             "scope/bite_report.py", "scope/scanbody_strip.py", "scope/gui/bite_view.py"],
+             "scope/bite_report.py", "scope/bitefit.py", "scope/scanbody_strip.py", "scope/gui/bite_view.py",
+             "scope/gui/bite_paint.py"],
     "implantbar": ["scope/implantbar.py", "scope/construction.py", "scope/gui/implantbar_view.py"],
 }
 
