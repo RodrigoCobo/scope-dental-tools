@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.4.1
+
+* The home screen shows the size of each tool separately from the shared libraries, which are downloaded only once. Before, every tool showed the same total.
+* Closing Scope during a calculation waits for it to stop, avoiding an error on exit.
+
 ## Occlusal adjustment 0.4.0
 
 * Drop the two arches and the occlusion is found automatically, from any starting position. The position in the files no longer matters.

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import atexit
 import traceback
 
 from PySide6.QtCore import QObject, QSize, Qt, QThread, Signal, Slot
@@ -48,6 +49,20 @@ class _Relay(QObject):
 
 
 _ALIVE: set = set()  # tarefas em andamento de todas as telas: nenhuma QThread é destruída enquanto roda
+
+
+def _wait_threads():
+    """Fechar o programa com um cálculo em segundo plano: espera ele parar (destruir a thread em execução derruba o
+    programa na saída)."""
+    for _task, th in list(_ALIVE):
+        try:
+            th.quit(); th.wait(20000)
+        except RuntimeError:  # o Qt já a destruiu
+            pass
+
+
+atexit.register(_wait_threads)
+
 
 
 def disposable(fn):

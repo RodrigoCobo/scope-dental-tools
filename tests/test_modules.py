@@ -9,6 +9,8 @@ from pathlib import Path
 
 import pytest
 
+from scope.modules import DEV_FILES, dev_files
+
 ROOT = Path(__file__).resolve().parents[1]
 
 
@@ -261,3 +263,40 @@ print(got); sys.exit(got != ["C:/a b/lib.rar", "C:/x.zip"])
 '''
     r = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, env={**__import__("os").environ, "PYTHONPATH": str(ROOT / "src")})
     assert r.returncode == 0, r.stdout + r.stderr
+
+
+# código comum que vai dentro do Scope, além do que o hub importa
+SHARED = {"scope/colors.py", "scope/meshes.py"}
+
+
+def _imports(rel: str) -> set[str]:
+    """Arquivos de scope que `rel` importa, também dentro das funções."""
+    import ast
+    src, pkg, out = ROOT / "src", rel.split("/")[:-1], set()
+    for n in ast.walk(ast.parse((src / rel).read_text(encoding="utf-8"))):
+        if isinstance(n, ast.ImportFrom) and (n.level or (n.module or "").startswith("scope")):
+            base = pkg[:len(pkg) - n.level + 1] if n.level else []
+            base = base + (n.module.split(".") if n.module else [])
+            for name in [None, *(a.name for a in n.names)]:
+                p = "/".join(base + ([name] if name else []))
+                out |= {c for c in (p + ".py", p + "/__init__.py") if (src / c).is_file()}
+    return out
+
+
+def _reach(start) -> set[str]:
+    seen, todo = set(), list(start)
+    while todo:
+        f = todo.pop()
+        if f not in seen:
+            seen.add(f)
+            todo += _imports(f)
+    return seen
+
+
+@pytest.mark.parametrize("key", sorted(DEV_FILES))
+def test_package_has_every_file_it_needs(key):
+    """Cada módulo funciona sozinho: o que ele importa vai no pacote dele ou já está no Scope."""
+    own = set(dev_files(key))
+    hub = _reach(["scope/gui/scanbody_app.py"]) | SHARED
+    assert not hub & own
+    assert not _reach(own) - own - hub

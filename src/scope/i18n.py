@@ -107,7 +107,8 @@ STR: dict[str, dict[str, str]] = {
         "mods.updated": "{m} {v} is downloaded. It starts the next time Scope opens. Reopen now?",
         "mods.next": "The new version starts when Scope reopens.",
         "mods.more": "More options",
-        "mods.size": "{mb} MB"
+        "mods.size": "{mb} MB",
+        "mods.size.base": "{mb} MB + {base} MB shared by all tools, first time only",
     },
     "pt-BR": {
         "app.loading": "Carregando as ferramentas 3D",
@@ -156,7 +157,8 @@ STR: dict[str, dict[str, str]] = {
         "mods.updated": "{m} {v} foi baixado e entra na próxima vez que o Scope abrir. Reabrir agora?",
         "mods.next": "A versão nova entra quando o Scope reabrir.",
         "mods.more": "Mais opções",
-        "mods.size": "{mb} MB"
+        "mods.size": "{mb} MB",
+        "mods.size.base": "{mb} MB + {base} MB comuns a todas as ferramentas, só na primeira vez",
     },
     "pt-PT": {
         "app.loading": "A carregar as ferramentas 3D",
@@ -205,7 +207,8 @@ STR: dict[str, dict[str, str]] = {
         "mods.updated": "{m} {v} foi transferido e entra na próxima vez que o Scope abrir. Reabrir agora?",
         "mods.next": "A versão nova entra quando o Scope reabrir.",
         "mods.more": "Mais opções",
-        "mods.size": "{mb} MB"
+        "mods.size": "{mb} MB",
+        "mods.size.base": "{mb} MB + {base} MB comuns a todas as ferramentas, só na primeira vez",
     },
     "es": {
         "app.loading": "Cargando las herramientas 3D",
@@ -254,7 +257,8 @@ STR: dict[str, dict[str, str]] = {
         "mods.updated": "{m} {v} se descargó y se usará la próxima vez que abra Scope. ¿Reabrir ahora?",
         "mods.next": "La nueva versión se usará al reabrir Scope.",
         "mods.more": "Más opciones",
-        "mods.size": "{mb} MB"
+        "mods.size": "{mb} MB",
+        "mods.size.base": "{mb} MB + {base} MB comunes a todas las herramientas, solo la primera vez",
     },
     "fr": {
         "app.loading": "Chargement des outils 3D",
@@ -303,7 +307,8 @@ STR: dict[str, dict[str, str]] = {
         "mods.updated": "{m} {v} est téléchargé et sera utilisé à la prochaine ouverture de Scope. Rouvrir maintenant ?",
         "mods.next": "La nouvelle version sera utilisée à la réouverture de Scope.",
         "mods.more": "Plus d'options",
-        "mods.size": "{mb} Mo"
+        "mods.size": "{mb} Mo",
+        "mods.size.base": "{mb} Mo + {base} Mo communs à tous les outils, la première fois seulement",
     },
     "de": {
         "app.loading": "3D Werkzeuge werden geladen",
@@ -352,7 +357,8 @@ STR: dict[str, dict[str, str]] = {
         "mods.updated": "{m} {v} ist heruntergeladen und wird beim nächsten Start von Scope verwendet. Jetzt neu öffnen?",
         "mods.next": "Die neue Version wird beim Neustart von Scope verwendet.",
         "mods.more": "Weitere Optionen",
-        "mods.size": "{mb} MB"
+        "mods.size": "{mb} MB",
+        "mods.size.base": "{mb} MB + {base} MB für alle Werkzeuge gemeinsam, nur beim ersten Mal",
     },
     "it": {
         "app.loading": "Caricamento degli strumenti 3D",
@@ -401,7 +407,8 @@ STR: dict[str, dict[str, str]] = {
         "mods.updated": "{m} {v} è stato scaricato e sarà usato alla prossima apertura di Scope. Riaprire ora?",
         "mods.next": "La nuova versione sarà usata alla riapertura di Scope.",
         "mods.more": "Altre opzioni",
-        "mods.size": "{mb} MB"
+        "mods.size": "{mb} MB",
+        "mods.size.base": "{mb} MB + {base} MB comuni a tutti gli strumenti, solo la prima volta",
     },
     "ru": {
         "app.loading": "Загрузка 3D инструментов",
@@ -450,7 +457,8 @@ STR: dict[str, dict[str, str]] = {
         "mods.updated": "{m} {v} скачан и начнёт работать при следующем запуске Scope. Перезапустить сейчас?",
         "mods.next": "Новая версия заработает после перезапуска Scope.",
         "mods.more": "Другие действия",
-        "mods.size": "{mb} МБ"
+        "mods.size": "{mb} МБ",
+        "mods.size.base": "{mb} МБ + {base} МБ общих для всех инструментов, только в первый раз",
     },
     "uk": {
         "app.loading": "Завантаження 3D інструментів",
@@ -499,7 +507,8 @@ STR: dict[str, dict[str, str]] = {
         "mods.updated": "{m} {v} завантажено, він запрацює під час наступного запуску Scope. Перезапустити зараз?",
         "mods.next": "Нова версія запрацює після перезапуску Scope.",
         "mods.more": "Інші дії",
-        "mods.size": "{mb} МБ"
+        "mods.size": "{mb} МБ",
+        "mods.size.base": "{mb} МБ + {base} МБ спільних для всіх інструментів, лише першого разу",
     },
     "zh": {
         "app.loading": "正在加载 3D 工具",
@@ -548,7 +557,8 @@ STR: dict[str, dict[str, str]] = {
         "mods.updated": "{m} {v} 已下载，将在下次打开 Scope 时启用。现在重新打开吗？",
         "mods.next": "新版本将在重新打开 Scope 后启用。",
         "mods.more": "更多选项",
-        "mods.size": "{mb} MB"
+        "mods.size": "{mb} MB",
+        "mods.size.base": "{mb} MB + 所有工具共用的 {base} MB（仅首次）",
     },
     "ja": {
         "app.loading": "3D ツールを読み込み中",
@@ -597,7 +607,8 @@ STR: dict[str, dict[str, str]] = {
         "mods.updated": "{m} {v} をダウンロードしました。次回 Scope を開いたときに使われます。今すぐ開き直しますか？",
         "mods.next": "新しいバージョンは Scope を開き直すと使われます。",
         "mods.more": "その他のオプション",
-        "mods.size": "{mb} MB"
+        "mods.size": "{mb} MB",
+        "mods.size.base": "{mb} MB + 全ツール共通の {base} MB（初回のみ）",
     },
     "ko": {
         "app.loading": "3D 도구를 불러오는 중",
@@ -646,6 +657,7 @@ STR: dict[str, dict[str, str]] = {
         "mods.updated": "{m} {v}을(를) 다운로드했습니다. 다음에 Scope를 열 때 적용됩니다. 지금 다시 열까요?",
         "mods.next": "새 버전은 Scope를 다시 열면 적용됩니다.",
         "mods.more": "옵션 더 보기",
-        "mods.size": "{mb} MB"
+        "mods.size": "{mb} MB",
+        "mods.size.base": "{mb} MB + 모든 도구 공용 {base} MB (처음 한 번만)",
     }
 }

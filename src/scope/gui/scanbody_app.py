@@ -624,7 +624,10 @@ class MainWindow(QMainWindow):
             c.badge.setVisible(m.beta)
             c.download_button = c.add_button(t("mods.install"), "load", primary=True)
             c.download_button.clicked.connect(lambda _c=False, mm=m, cc=c: self._download(mm, cc))
-            c.set_note(t("mods.size", mb=i18n.num(max(modules.download_size(m, self._catalog or []) / 1e6, 0.1), 1)))
+            # o tamanho do módulo e, à parte, o das bibliotecas comuns, que só são baixadas uma vez
+            mb, base = max(m.size / 1e6, 0.1), (modules.download_size(m, self._catalog or []) - m.size) / 1e6
+            c.set_note(t("mods.size.base", mb=i18n.num(mb, 1), base=i18n.num(base, 0)) if base > 0.5 else
+                       t("mods.size", mb=i18n.num(mb, 1)))
             tiles.append(c)
         cols = 3 if len(tiles) > 4 or len(tiles) == 3 else 2
         for i, c in enumerate(tiles):

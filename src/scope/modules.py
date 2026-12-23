@@ -346,12 +346,14 @@ def installed() -> dict[str, Module]:
 
 
 def available() -> list[Module]:
-    """O que aparece no início: os instalados e (no modo de desenvolvimento) os do projeto."""
-    inst = installed()
-    mods = list(inst.values())
+    """O que aparece no início: os instalados e (no modo de desenvolvimento) os do projeto, que ganham do instalado
+    quando são mais novos (os arquivos já seriam os do projeto; sem isto, os textos viriam do instalado)."""
+    mods = installed()
     if dev_mode():
-        mods += [m for k, m in _dev_modules().items() if k not in inst]
-    return mods
+        for k, m in _dev_modules().items():
+            if k not in mods or _ver(m.version) > _ver(mods[k].version):
+                mods[k] = m
+    return list(mods.values())
 
 
 def enabled(key: str) -> bool:
