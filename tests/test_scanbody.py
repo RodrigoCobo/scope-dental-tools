@@ -2,6 +2,7 @@
 
 import json
 from pathlib import Path
+from types import SimpleNamespace
 
 import manifold3d as mf
 import numpy as np
@@ -11,7 +12,8 @@ from scipy.spatial.transform import Rotation
 
 from scope.scanbody.detect import identify
 from scope.scanbody.library import compatible, infer_group, scan_library, usable
-from scope.scanbody.swap import apply_swaps, check_swap, make_swap, new_pose
+from scope.scanbody.swap import (SaveCheckError, apply_swaps, check_swap, export_result, kept_faces, make_swap, new_pose,
+                                 verify_export)
 
 
 def _tri(man) -> trimesh.Trimesh:
@@ -475,3 +477,129 @@ def test_install_package_keeps_nested_libraries(tmp_path):
     res = install(z, tmp_path / "root")
     assert res.names == ["Pacote"] and res.added == 2
     assert installed_libraries(tmp_path / "root") == [("Pacote", 2)]
+
+
+def _found(entry, scan, pose, k=0):
+    """Um achado na pose conhecida, sem passar pela busca."""
+    from scope.scanbody.detect import Fit, Found, Site, _build_found, _Region
+    site = Site(pose[:3, :3] @ np.array([0, 0, float(entry.mesh.vertices[:, 2].max())]) + pose[:3, 3], pose[:3, 2].copy(), 1.0)
+    f = _build_found(site, _Region(scan, site), [Fit(entry, pose, 0.02, 1.0, 1.0)], [entry], [entry], k, tie_fits=[])
+    assert isinstance(f, Found)
+    return f
+
+
+def _case(libs, x=-10.0):
+    old = next(e for e in libs if e.path.stem == "mu_reto")
+    new = next(e for e in libs if e.path.stem == "fgm_mini")
+    pose = np.eye(4); pose[:3, 3] = [x, 0, -2.0]
+    scan = _arch_with(old.mesh, pose)
+    return scan, [make_swap(scan, _found(old, scan, pose), new)]
+
+
+def test_a_smooth_scanbody_without_indexing_is_identified(tmp_path):
+    f = tmp_path / "Neodent" / "Multi-Unit" / "liso.stl"
+    f.parent.mkdir(parents=True)
+    _tri(mf.Manifold.cylinder(8.0, 2.2, 2.2, 64)).export(f)
+    entries, _ = usable(scan_library(tmp_path))
+    pose = np.eye(4); pose[:3, 3] = [-10, 0, -2.0]
+    found = identify(_arch_with(entries[0].mesh, pose), entries)
+    assert len(found) == 1 and np.linalg.norm(found[0].matrix[:3, 3] - pose[:3, 3]) < 0.1
+
+
+def test_fits_are_compared_by_identity(libs):
+    from scope.scanbody.detect import Fit
+    a, b = (Fit(libs[0], np.eye(4), 0.1, 1.0, 1.0) for _ in range(2))
+    assert a not in [b] and a in [a]  # comparar as matrizes derrubava a identificação
+
+
+def test_only_debris_next_to_the_swap_is_removed(libs):
+    scan, swaps = _case(libs)
+    crumb = trimesh.creation.icosphere(subdivisions=1, radius=0.2)
+    near, far = crumb.copy(), crumb.copy()
+    near.apply_translation([-10, 3.4, 1.5]); far.apply_translation([18, 0, 9])
+    n = len(scan.faces)
+    both = trimesh.util.concatenate([scan, near, far])
+    swaps[0].removed = np.r_[swaps[0].removed, np.zeros(2 * len(crumb.faces), bool)]
+    keep = kept_faces(both, swaps)
+    assert not keep[n:n + len(crumb.faces)].any()  # a sujeira ao lado do scanbody retirado sai
+    assert keep[n + len(crumb.faces):].all()  # o resto da arcada não é tocado
+
+
+@pytest.mark.parametrize("ext", [".stl", ".ply"])
+def test_saving_is_checked_and_survives_degenerate_triangles(libs, tmp_path, ext):
+    scan, swaps = _case(libs)
+    bad = np.array([[5, 5, 6], [7, 8, 7]])  # arquivos de scanner trazem triângulos sem área
+    scan = trimesh.Trimesh(scan.vertices, np.vstack([scan.faces, bad]), process=False)
+    swaps[0].removed = np.r_[swaps[0].removed, [False, False]]
+    out = tmp_path / f"arcada{ext}"
+    assert export_result(scan, swaps, out)["ok"]
+    assert [p.name for p in tmp_path.iterdir()] == [out.name]  # sem arquivo temporário para trás
+
+
+def test_the_check_catches_a_damaged_file_and_the_old_one_survives(libs, tmp_path, monkeypatch):
+    from scope.scanbody import swap as sw
+    scan, swaps = _case(libs)
+    good = apply_swaps(scan, swaps)
+    f = tmp_path / "x.stl"
+    moved = good.copy(); moved.apply_translation([0.05, 0, 0]); moved.export(f)
+    assert not verify_export(scan, swaps, f)["ok"]
+    trimesh.Trimesh(good.vertices, good.faces[:-40], process=False).export(f)
+    assert not verify_export(scan, swaps, f)["ok"]
+    f.write_bytes(b"o que ja estava aqui")
+    monkeypatch.setattr(sw, "apply_swaps", lambda *_a: moved)
+    with pytest.raises(SaveCheckError):
+        export_result(scan, swaps, f)
+    assert f.read_bytes() == b"o que ja estava aqui" and len(list(tmp_path.iterdir())) == 1
+
+
+def test_scan_colors_are_kept(libs, tmp_path):
+    from scope.meshes import load_mesh
+    scan, swaps = _case(libs)
+    scan.visual.vertex_colors = np.tile(np.array([200, 90, 80, 255], np.uint8), (len(scan.vertices), 1))
+    export_result(scan, swaps, tmp_path / "cor.ply")
+    col = np.asarray(load_mesh(tmp_path / "cor.ply").visual.vertex_colors)
+    assert (np.all(col[:, :3] == [200, 90, 80], axis=1)).sum() == len(np.unique(scan.faces[kept_faces(scan, swaps)]))
+
+
+def test_same_piece_with_another_triangulation_is_listed_as_identical(tmp_path):
+    """A mesma peça gravada com outra malha (mais vértices num lado) continua entre as possíveis: sem ela, a troca
+    avisaria à toa que a conexão é outra. Um chanfro diferente, de contorno igual, fica de fora."""
+    a = _body(2.2, 8.0)
+    n = a.face_normals
+    top = np.flatnonzero((n[:, 2] > 0.9) & (a.triangles_center[:, 2] > 7.9))
+    v, f = a.vertices, a.faces
+    for _ in range(4):
+        v, f = trimesh.remesh.subdivide(v, f, face_index=top)
+        m = trimesh.Trimesh(v, f, process=False)
+        top = np.flatnonzero((m.face_normals[:, 2] > 0.9) & (m.triangles_center[:, 2] > 7.9))
+    for name, mesh in {"A/Cone Morse/a": a, "B/Hexagono/b": trimesh.Trimesh(v, f, process=False),
+                       "C/Cone Morse/c": _body(2.2, 8.0, flat=1.9)}.items():
+        q = tmp_path / (name + ".stl")
+        q.parent.mkdir(parents=True, exist_ok=True)
+        mesh.export(q)
+    entries = usable(scan_library(tmp_path))[0]
+    from scope.scanbody import detect
+    pa, pb = (detect._profile(next(e for e in entries if e.name == k)) for k in "ab")
+    assert np.abs(pa[:, 0] - pb[:, 0]).max() < 0.01 and np.abs(pa[:, 1] - pb[:, 1]).max() > 0.16  # o caso do erro
+    # numa biblioteca grande só o escolhido chega ao desempate: a outra malha tem de ser testada mesmo assim
+    best = SimpleNamespace(entry=next(e for e in entries if e.name == "a"), matrix=np.eye(4))
+    assert "b" in {job[2].name for job in detect._tie_jobs(None, None, [best], entries)}
+    pose = np.eye(4)
+    pose[:3, 3] = [-8, 0, -2.0]
+    found = identify(_arch_with(a, pose), entries)
+    assert len(found) == 1
+    assert {e.name for e in found[0].equivalents} == {"a", "b"}
+
+
+def test_click_never_returns_a_piece_far_from_it_and_weak_fits_ask_to_check(libs):
+    """Um clique na gengiva não devolve o scanbody do lado; no próprio scanbody, acha; encaixe fraco pede conferência."""
+    from scope.scanbody import detect
+    body = next(e for e in libs if e.key.endswith("mu_reto.stl"))
+    pose = np.eye(4)
+    pose[:3, 3] = [-8, 0, -2.0]
+    scan = _arch_with(body.mesh, pose)
+    f = detect.find_at(scan, libs, [-8, 0, 6.0])
+    assert f is not None and np.linalg.norm(f.matrix[:3, 3] - pose[:3, 3]) < 0.1
+    for spot in ([-14.0, 0, 0], [0.0, 0, 0]):
+        g = detect.find_at(scan, libs, spot)
+        assert g is None or (g.uncertain and detect._touches(g.fit, np.array(spot, float)))

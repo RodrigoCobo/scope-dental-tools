@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
+import os
 from dataclasses import dataclass
 from pathlib import Path
 
 import numpy as np
 import trimesh
+from scipy.sparse import coo_matrix
+from scipy.sparse.csgraph import connected_components
 from scipy.spatial import cKDTree
 from scipy.spatial.transform import Rotation
 
@@ -44,7 +47,7 @@ def removal_mask(scan: trimesh.Trimesh, entry: ScanbodyEntry, matrix: np.ndarray
     near = np.zeros(len(v), bool)
     idx = np.nonzero(cand)[0]
     if len(idx):
-        d = tree.query(v[idx])[0]
+        d = tree.query(v[idx], distance_upper_bound=tol, workers=-1)[0]
         near[idx] = d < tol
         # dentro do volume do scanbody (paredes internas, ruído do scanner dentro do furo): também sai
         if entry.radius > MAX_RADIUS:
@@ -59,39 +62,58 @@ def removal_mask(scan: trimesh.Trimesh, entry: ScanbodyEntry, matrix: np.ndarray
     return _sweep_fragments(scan, drop, loc, entry, r + 1.5)
 
 
+def _pieces(scan: trimesh.Trimesh, keep: np.ndarray) -> np.ndarray:
+    """Número do pedaço solto a que cada triângulo pertence, ligando só os triângulos de `keep`."""
+    adj = np.asarray(scan.face_adjacency)
+    adj = adj[keep[adj].all(1)]
+    n = len(scan.faces)
+    return connected_components(coo_matrix((np.ones(len(adj), bool), (adj[:, 0], adj[:, 1])), (n, n)), directed=False)[1]
+
+
 def _sweep_fragments(scan, drop, loc, entry, reach, max_area: float = 6.0) -> np.ndarray:
     """Depois do corte, pedacinhos soltos que sobram em volta/dentro do scanbody (sem ligação com a arcada)
     também saem: componentes pequenos (< max_area mm²) perto do eixo."""
-    keep = np.nonzero(~drop)[0]
-    if len(keep) == 0:
-        return drop
-    fc = loc[scan.faces[keep]].mean(1)
-    zone = (np.linalg.norm(fc[:, :2], axis=1) < reach) & (fc[:, 2] > entry.platform_z - 1.5)
+    keep = ~drop
+    zone = np.zeros(len(drop), bool)
+    inside = (np.linalg.norm(loc[:, :2], axis=1) < reach + 2.0) & (loc[:, 2] > entry.platform_z - 3.0)
+    idx = np.nonzero(keep & inside[scan.faces].any(1))[0]
+    fc = loc[scan.faces[idx]].mean(1)
+    zone[idx] = (np.linalg.norm(fc[:, :2], axis=1) < reach) & (fc[:, 2] > entry.platform_z - 1.5)
     if not zone.any():
         return drop
-    sub = scan.submesh([keep], append=True, repair=False)
-    labels = trimesh.graph.connected_component_labels(sub.face_adjacency, node_count=len(sub.faces))
-    area = np.bincount(labels, weights=sub.area_faces)
-    small = area[labels] < max_area
-    out = drop.copy()
-    hit = small & zone
+    labels = _pieces(scan, keep)
+    area = np.bincount(labels, weights=scan.area_faces)
     # componente pequeno inteiro sai se algum triângulo dele está na zona
-    bad = np.unique(labels[hit])
-    out[keep[np.isin(labels, bad)]] = True
-    return out
+    bad = np.zeros(len(area), bool)
+    bad[labels[zone]] = True
+    return drop | (keep & bad[labels] & (area[labels] < max_area))
 
 
-def _drop_debris(mesh: trimesh.Trimesh, min_faces: int) -> trimesh.Trimesh:
-    if len(mesh.faces) == 0:
-        return mesh
-    parts = mesh.split(only_watertight=False)
-    keep = [p for p in parts if len(p.faces) >= min_faces]
-    if not keep or len(keep) == len(parts):
-        return mesh
-    return trimesh.util.concatenate(keep)
+DEBRIS_NEAR = 3.0  # mm
 
 
-@dataclass
+def kept_faces(scan: trimesh.Trimesh, swaps: list) -> np.ndarray:
+    """Triângulos do escaneamento original que ficam: tudo menos os scanbodies trocados e as sobras soltas do corte.
+    Um pedaço solto longe das trocas é do escaneamento do usuário e fica."""
+    drop = np.zeros(len(scan.faces), bool)
+    for s in swaps:
+        drop |= s.removed
+    keep = ~drop
+    if not drop.any():
+        return keep
+    labels = _pieces(scan, keep)
+    size = np.bincount(labels, weights=keep)
+    small = keep & (size[labels] < max(200, len(scan.faces) // 400))
+    if small.any():
+        gone = cKDTree(np.asarray(scan.vertices)[np.unique(scan.faces[drop])])
+        near = gone.query(scan.triangles_center[small], distance_upper_bound=DEBRIS_NEAR)[0] < DEBRIS_NEAR
+        bad = np.zeros(len(size), bool)
+        bad[labels[small][near]] = True
+        keep &= ~(small & bad[labels])
+    return keep
+
+
+@dataclass(eq=False)
 class Swap:
     found: Found
     new: ScanbodyEntry
@@ -107,53 +129,84 @@ def make_swap(scan: trimesh.Trimesh, found: Found, new: ScanbodyEntry, tol: floa
     return Swap(found, new, new_pose(found.entry, found.matrix, new), old)
 
 
+def _vertex_colors(scan: trimesh.Trimesh) -> np.ndarray | None:
+    """Cor por vértice do escaneamento (inclusive de textura), ou None se ele não tem cor."""
+    vis = scan.visual
+    try:
+        if vis.kind == "texture":
+            vis = vis.to_color()
+        if vis.kind in ("vertex", "face"):
+            c = np.asarray(vis.vertex_colors, np.uint8)
+            return c if c.shape == (len(scan.vertices), 4) else None
+    except Exception:  # noqa: BLE001  (textura sem a imagem: a forma é o que importa)
+        pass
+    return None
+
+
 def apply_swaps(scan: trimesh.Trimesh, swaps: list[Swap]) -> trimesh.Trimesh:
     """O escaneamento sem os scanbodies antigos e com os novos nas posições da plataforma. Os vértices que ficam
     são os do arquivo original, sem mover nada (e com a cor, se houver): a oclusão original do scanner se mantém."""
-    drop = np.zeros(len(scan.faces), bool)
+    faces = np.asarray(scan.faces)[kept_faces(scan, swaps)]
+    used, inv = np.unique(faces, return_inverse=True)
+    verts, tris = [np.asarray(scan.vertices)[used]], [inv.reshape(-1, 3)]
+    colors = _vertex_colors(scan)
+    cols = [colors[used]] if colors is not None else None
+    n = len(used)
     for s in swaps:
-        drop |= s.removed
-    base = scan.copy()
-    base.update_faces(~drop)
-    base.remove_unreferenced_vertices()
-    base = _drop_debris(base, max(200, len(scan.faces) // 400))
-    parts = [base]
-    colored = base.visual.kind in ("vertex", "face") and getattr(base.visual, "vertex_colors", None) is not None
-    for s in swaps:
-        m = s.new.mesh.copy()
-        m.apply_transform(s.matrix)
-        if colored:
-            m.visual = trimesh.visual.ColorVisuals(m, vertex_colors=np.tile([205, 208, 212, 255], (len(m.vertices), 1)))
-        parts.append(m)
-    return trimesh.util.concatenate(parts)
+        v = np.asarray(s.new.mesh.vertices)
+        verts.append(v @ s.matrix[:3, :3].T + s.matrix[:3, 3])
+        tris.append(np.asarray(s.new.mesh.faces) + n)
+        n += len(v)
+        if cols is not None:
+            cols.append(np.tile(np.array([205, 208, 212, 255], np.uint8), (len(v), 1)))
+    return trimesh.Trimesh(np.vstack(verts), np.vstack(tris), process=False,
+                           vertex_colors=np.vstack(cols) if cols is not None else None)
 
 
-def export_result(scan: trimesh.Trimesh, swaps: list[Swap], path) -> trimesh.Trimesh:
-    out = apply_swaps(scan, swaps)
-    out.export(Path(path))
-    return out
+class SaveCheckError(Exception):
+    """O arquivo gravado não bate com o que devia ter sido gravado."""
+
+
+def export_result(scan: trimesh.Trimesh, swaps: list[Swap], path) -> dict:
+    """Grava a arcada com as trocas e confere o arquivo relendo-o do disco. Só depois de conferido ele toma o nome
+    pedido: se faltar espaço ou a conferência falhar, um arquivo que já existia ali continua inteiro."""
+    path = Path(path)
+    tmp = path.with_name(f"{path.stem}.gravando{path.suffix}")
+    try:
+        apply_swaps(scan, swaps).export(tmp)
+        chk = verify_export(scan, swaps, tmp)
+        if not chk["ok"]:
+            raise SaveCheckError(f"{chk['deslocamento_arcada']:.4f} mm / {chk['deslocamento_plataforma']:.4f} mm")
+        os.replace(tmp, path)
+    finally:
+        tmp.unlink(missing_ok=True)
+    return chk
 
 
 def verify_export(scan: trimesh.Trimesh, swaps: list[Swap], path) -> dict:
-    """Relê o arquivo salvo e confere: (1) os pontos que sobraram da arcada continuam exatamente onde estavam no
-    original (posição global/oclusão do scanner); (2) a plataforma de cada scanbody novo está onde estava a do antigo."""
+    """Relê o arquivo salvo e confere: (1) cada ponto da arcada que devia ficar está no arquivo, no lugar do original
+    (posição global/oclusão do scanner); (2) cada scanbody novo está no arquivo, com a plataforma onde estava a do
+    antigo; (3) não falta nem sobra triângulo."""
     from ..meshes import load_mesh
 
     out = load_mesh(path)
-    ov = np.asarray(out.vertices)
-    tree = cKDTree(np.asarray(scan.vertices))
-    n_orig = len(scan.vertices)
-    d, _ = tree.query(ov)
-    # pontos do arquivo que vêm da arcada: os que existem no original (o scanbody novo não está lá)
-    from_scan = d < 0.001  # float32 do arquivo dá ~1e-5; o scanbody novo não está no original
-    shift = float(d[from_scan].max()) if from_scan.any() else float("nan")
+    tree = cKDTree(np.asarray(out.vertices))
+    kept = np.asarray(scan.faces)[kept_faces(scan, swaps)]
+    base = np.asarray(scan.vertices)[np.unique(kept)]
+    shift = float(tree.query(base)[0].max()) if len(base) else 0.0
     platform = 0.0
+    n = len(kept)
     for s in swaps:
         p_old = (s.found.matrix @ np.linalg.inv(platform_frame(s.found.entry)))[:3, 3]
         p_new = (s.matrix @ np.linalg.inv(platform_frame(s.new)))[:3, 3]
-        platform = max(platform, float(np.linalg.norm(p_old - p_new)))
-    return {"deslocamento_arcada": shift, "pontos_arcada": int(from_scan.sum()), "pontos_original": n_orig,
-            "deslocamento_plataforma": platform, "bounds_igual": bool(np.allclose(out.bounds[0], scan.bounds[0], atol=0.5))}
+        v = np.asarray(s.new.mesh.vertices)
+        off = float(tree.query(v @ s.matrix[:3, :3].T + s.matrix[:3, 3])[0].max())
+        platform = max(platform, float(np.linalg.norm(p_old - p_new)) + off)
+        n += len(s.new.mesh.faces)
+    # o arquivo guarda a posição com 7 algarismos: longe da origem, o arredondamento cresce junto
+    tol = max(0.001, 4e-7 * float(np.abs(scan.bounds).max()))
+    return {"deslocamento_arcada": shift, "pontos_arcada": len(base), "pontos_original": len(scan.vertices),
+            "deslocamento_plataforma": platform, "ok": shift < tol and platform < 0.01 and len(out.faces) == n}
 
 
 # ---------------------------------------------------------------- conferência

@@ -24,7 +24,7 @@ from scipy import ndimage
 from scipy.spatial import cKDTree
 from scipy.spatial.transform import Rotation
 
-from ..restoration.implants import _frame_from_axis, _icp
+from ..restoration.implants import _frame_from_axis
 from .library import ScanbodyEntry
 
 Progress = Callable[[str], None]
@@ -36,7 +36,7 @@ MIN_COVERAGE = 0.6  # fração do escaneamento, dentro do cilindro do scanbody, 
 CUT_BASE = 1.5  # mm acima da plataforma que ficam fora do encaixe (gengiva, vizinhos)
 
 
-@dataclass
+@dataclass(eq=False)  # compara pelo objeto: os campos são matrizes
 class Site:
     """Um ponto da arcada onde pode haver um scanbody."""
     top: np.ndarray  # ponto mais alto
@@ -47,9 +47,10 @@ class Site:
     face: np.ndarray | None = None  # centro da face do topo, mesmo sem inclinação (o ponto mais alto fica na borda)
     cap: np.ndarray | None = None  # centro da área voltada para cima perto do topo (outra estimativa do centro)
     extra: bool = False  # ponta achada só de perto (fim da fila): para seguir, o encaixe inicial tem de ser bom
+    memo: tuple | None = field(default=None, repr=False)  # a busca feita aqui, para continuar dela (_whole_library)
 
 
-@dataclass
+@dataclass(eq=False)  # compara pelo objeto: os campos são matrizes
 class Fit:
     entry: ScanbodyEntry
     matrix: np.ndarray  # malha da biblioteca → escaneamento
@@ -83,7 +84,7 @@ class Fit:
         return float(np.clip(100.0 * (1.0 - self.score / 1.2), 0, 100))
 
 
-@dataclass
+@dataclass(eq=False)  # compara pelo objeto: os campos são matrizes
 class Found:
     """Scanbody identificado: onde está, qual é e o mapa de calor do encaixe."""
     index: int
@@ -219,19 +220,26 @@ def _face_tree(scan):
     return t
 
 
+def _patch(scan, at, radius: float = 7.0):
+    """(centros, normais, áreas) dos triângulos em volta de um ponto."""
+    i = np.asarray(_face_tree(scan).query_ball_point(at, radius), dtype=np.int64)
+    i.sort()
+    return np.asarray(scan.triangles_center)[i], np.asarray(scan.face_normals)[i], np.asarray(scan.area_faces)[i]
+
+
 def estimate_axis(scan: trimesh.Trimesh, site: Site, radius: float = 3.2) -> None:
     """Eixo do scanbody pela face plana do topo: perto do ponto mais alto, a direção de normal que mais área reúne
     (as paredes laterais espalham as normais em círculo; só o topo as junta). Preenche `site.axis`/`site.center`
     quando o eixo se afasta do "para cima" da arcada (scanbodies de implantes inclinados)."""
-    cen = np.asarray(scan.triangles_center)
+    cen, normals, areas = _patch(scan, site.top)
     # centro do "chapéu": o que olha para cima até 1,6 mm abaixo do ponto mais alto e a até 4 mm do eixo. Com o
     # scanbody um pouco inclinado, o ponto mais alto fica na borda do topo; o centro do chapéu fica no meio dele
     rel = cen - site.top
     h = rel @ site.up
     lat = np.linalg.norm(rel - np.outer(h, site.up), axis=1)
-    sel = (lat < 4.0) & (h > -1.6) & (np.asarray(scan.face_normals) @ site.up > 0.7)
+    sel = (lat < 4.0) & (h > -1.6) & (normals @ site.up > 0.7)
     if sel.any():
-        w = np.asarray(scan.area_faces)[sel]
+        w = areas[sel]
         site.cap = (cen[sel] * w[:, None]).sum(0) / w.sum()
     # em volta do centro do chapéu (o ponto mais alto de um scanbody inclinado fica na borda e a esfera em volta
     # dele pega mais parede que topo)
@@ -239,8 +247,8 @@ def estimate_axis(scan: trimesh.Trimesh, site: Site, radius: float = 3.2) -> Non
     near = np.nonzero(np.linalg.norm(cen - mid, axis=1) < radius)[0]
     if len(near) < 30:
         return
-    n = np.asarray(scan.face_normals)[near]
-    a = np.asarray(scan.area_faces)[near]
+    n = normals[near]
+    a = areas[near]
     n = n * np.where(n @ site.up < 0, 0.0, 1.0)[:, None]  # só normais voltadas para cima
     keep = np.linalg.norm(n, axis=1) > 0.5
     if keep.sum() < 20:
@@ -271,9 +279,7 @@ def _wall_axis(scan, site, mid, radius: float = 3.6, depth: float = 4.5):
     """Eixo pela parede: as normais de uma parede cilíndrica são perpendiculares ao eixo, então o eixo é a direção
     em que elas menos variam (menor autovalor de Σ a·n·nᵀ). Refina em casca: com o eixo da volta anterior, fica só
     com a parede à distância típica dele (tira gengiva e dente vizinho). Devolve (eixo, razão dos autovalores)."""
-    cen = np.asarray(scan.triangles_center)
-    n = np.asarray(scan.face_normals)
-    area = np.asarray(scan.area_faces)
+    cen, n, area = _patch(scan, mid)
     axis, c = np.asarray(site.up, float), np.asarray(mid, float)
     ratio = 1.0
     for it in range(int(os.environ.get("SCOPE_WALL_IT", "4"))):
@@ -318,13 +324,20 @@ def _axis_from_wall(scan, site, mid, radius: float = 3.6, depth: float = 4.5, st
 
 _WORKERS = max(1, min(8, (os.cpu_count() or 2) - 1))
 QUICK_DROP = 0.58  # abaixo disso na amostra: não é scanbody
+WEAK_DROP = 0.5  # abaixo disso na amostra pequena, mesmo procurando em volta da ponta: não é scanbody
+WEAK_SURE = 0.66  # quem passou só por esse corte mais brando precisa disto na amostra maior (medido: as pontas
+#                   verdadeiras passam de 0,68 e dente ou gengiva ficam até 0,64)
+WEAK_RMS = 0.075  # mm: erro na triagem com a biblioteca toda (pontas verdadeiras até 0,061; dentes, 0,085 ou mais)
 EXTRA_DROP = float(os.environ.get("SCOPE_EXTRA_DROP", "0.7"))  # o mesmo para as pontas extras
 QUICK_SURE = 0.72  # a partir daqui a amostra já basta (sem olhar a biblioteca toda)
 QUICK_MIN_INLIERS = 0.6  # na triagem rápida os pontas reais passam de ~0,7 e as falsas (dente, gengiva) ficam abaixo de ~0,57
 TIE_RMS = 0.035  # mm: diferença de encaixe abaixo da qual dois formatos são tidos como indistinguíveis no escaneamento
 PRESCREEN = 16  # primeira triagem de cada ponta (barata): dente e gengiva ficam abaixo de ~0,47, scanbody passa de ~0,63
 DIVERSE = 48  # tamanhos diferentes testados primeiro em cada ponta
+FINE_RMS = 0.03  # mm: encaixe final até aqui é o do próprio modelo (o ruído do escaneamento)
 POOR_RMS = 0.06  # mm: encaixe final pior que isto num ponto que a triagem deu como scanbody → olha a biblioteca toda
+RING_R = 2.0  # mm: a ponta mais alta fica na borda do topo; o centro está a um raio dela (1,3 a 3 mm)
+LIGHT_KEEP = 110  # quantos scanbodies passam da triagem leve (ver _screen)
 SHORTLIST = 18  # quantos scanbodies passam da triagem rápida para a busca completa
 
 
@@ -347,14 +360,22 @@ class _Grid:
     rápida que a árvore). O ponto devolvido fica a no máximo meia diagonal de célula do mais próximo de verdade:
     serve para as voltas do ICP; a nota final de cada encaixe usa a árvore."""
 
-    def __init__(self, pts: np.ndarray, tree: cKDTree, h: float = 0.2, band: float = 1.4):
+    def __init__(self, pts: np.ndarray, tree: cKDTree, h: float = 0.2, band: float = 1.2):
         self.h = h
         self.lo = pts.min(0) - band
         self.shape = np.ceil((pts.max(0) + band - self.lo) / h).astype(int) + 1
-        g = np.indices(self.shape, dtype=np.float32).reshape(3, -1).T * h + self.lo + h / 2
-        d, j = tree.query(g, distance_upper_bound=band, workers=-1)
-        j = j.astype(np.int32); j[~np.isfinite(d)] = -1
-        self.idx = j
+        # só as células perto da superfície são consultadas (o resto do volume é vazio): blocos de 4 células em volta
+        # dos blocos que têm pontos
+        k = 4
+        near = np.zeros(self.shape // k + 1, bool)
+        near[tuple(((pts - self.lo) / (h * k)).astype(int).T)] = True
+        near = ndimage.maximum_filter(near, size=2 * int(np.ceil(band / (h * k))) + 1)
+        near = near.repeat(k, 0).repeat(k, 1).repeat(k, 2)[:self.shape[0], :self.shape[1], :self.shape[2]]
+        cells = np.nonzero(near.ravel())[0]
+        g = np.stack(np.unravel_index(cells, self.shape), 1) * h + self.lo + h / 2
+        d, j = tree.query(g, distance_upper_bound=band, workers=1 if getattr(_LOCAL, "single", False) else -1)
+        self.idx = np.full(int(np.prod(self.shape)), -1, np.int32)
+        self.idx[cells] = np.where(np.isfinite(d), j, -1)
         self.pts = pts
 
     def query(self, p: np.ndarray):
@@ -393,6 +414,7 @@ class _Region:
         self.site = site
         self.scan = scan
         self._grid_c = None
+        self.starts: dict = {}  # poses iniciais já calculadas (ver _starts_for)
         self._grid_lock = _threading.Lock()
 
     @property
@@ -430,45 +452,67 @@ def _cross(a, b):
                      a[..., 0] * b[..., 1] - a[..., 1] * b[..., 0]], -1)
 
 
-def _icp_batch(src, src_n, tgt, tgt_n, tree, ms, iters: int = 35, max_d: float = 1.2, valid=None, grid=None):
+def _icp_batch(src, src_n, tgt, tgt_n, tree, ms, iters: int = 35, max_d: float = 1.2, valid=None, grid=None,
+               rough=None, groups=None, final: int = 10):
     """O ICP ponto-a-plano de `restoration.implants._icp`, para várias poses iniciais de uma vez (mesmas contas:
     limite de distância que encolhe a cada volta, inliers, rms ponto-a-plano até 0,25 mm). Uma consulta à
     árvore e uma solução 6×6 por pose em cada volta: a sobrecarga do Python some. Nas buscas longas, as voltas
     do começo usam um terço dos pontos e as 10 últimas, todos (a pose final é a mesma, bem mais depressa).
-    Devolve [(m, rms, inl)]."""
+    `rough` (pontos, normais, tabela): a versão rala do alvo, usada nas voltas do começo. Uma pose que já parou vai
+    direto para as voltas finais. Devolve [(m, rms, inl)]."""
     ms = np.array(ms, float)
     k = len(ms)
     if src.ndim == 3:  # um conjunto de pontos por pose (vários scanbodies num lote só; `valid` marca os de verdade)
-        return _icp_batch_each(src, tgt, tgt_n, tree, ms, iters, max_d, valid, grid)
+        return _icp_batch_each(src, tgt, tgt_n, tree, ms, iters, max_d, valid, grid, groups)
     sub = src[::3] if (iters >= 30 and len(src) > 1200) else src
-    alive = np.ones(k, bool)
-    for it in range(iters):
-        idx = np.nonzero(alive)[0]
-        if not len(idx):
-            break
-        pts = src if (sub is src or it >= iters - 10) else sub
+    last = min(final, iters)  # voltas finais: todos os pontos, na superfície completa
+    if rough is not None and iters > last:
+        pts, near, normals = sub, rough[0], rough[1]
+        ms = _icp_grid(np.broadcast_to(pts, (k, *pts.shape)), near, normals, rough[2], ms, iters - last, max_d,
+                       np.ones((k, len(pts)), bool))
+        phases = [(src, range(iters - last, iters), 1e-4)]
+    else:
+        phases = [(sub, range(iters - last), 1e-3), (src, range(iters - last, iters), 1e-4)]
+    alive = ~np.isnan(ms[:, 0, 0])
+    if k == 2 and alive.all():  # as duas partidas chegaram ao mesmo lugar: as voltas finais são feitas uma vez só
+        far = max(np.linalg.norm(src, axis=1).max(), 1.0)
+        gap = np.linalg.norm(ms[0, :3, 3] - ms[1, :3, 3]) + far * np.linalg.norm(ms[0, :3, :3] - ms[1, :3, :3])
+        if iters > last and gap < 0.05:
+            alive[0] = False
+            ms[0] = np.nan
+    for pts, its, still in phases:
+        moving = alive.copy()
         n = len(pts)
-        mm = ms[idx]
-        p = np.matmul(pts, mm[:, :3, :3].transpose(0, 2, 1)) + mm[:, None, :3, 3]
-        d, j = (grid or tree).query(p.reshape(-1, 3), **({} if grid else {"workers": _par(p)}))
-        d = d.reshape(len(idx), n); j = j.reshape(len(idx), n)
-        ok = d < max_d * (1.0 - 0.7 * it / iters)
-        few = ok.sum(1) < 30
-        if few.any():  # poucos pares: essa pose falhou (como no ICP de uma pose só)
-            alive[idx[few]] = False
-            ms[idx[few]] = np.nan
-        q, nn = tgt[j], tgt_n[j]
-        a = np.concatenate([_cross(p, nn), nn], axis=2)
-        b = ((q - p) * nn).sum(-1)
-        aw = (a * ok[..., None]).transpose(0, 2, 1)
-        sol = np.linalg.solve(aw @ a + np.eye(6) * 1e-10, aw @ b[..., None])[..., 0]
-        st = np.tile(np.eye(4), (len(idx), 1, 1))
-        st[:, :3, :3] = _rotvecs(sol[:, :3]); st[:, :3, 3] = sol[:, 3:]
-        upd = ~few
-        ms[idx[upd]] = st[upd] @ mm[upd]
-        done = np.linalg.norm(sol, axis=1) < 1e-6
-        if pts is src:  # convergiu de verdade só com todos os pontos
-            alive[idx[done & upd]] = False
+        look = grid or tree
+        for it in its:
+            idx = np.nonzero(moving)[0]
+            if not len(idx):
+                break
+            mm = ms[idx]
+            p = np.matmul(pts, mm[:, :3, :3].transpose(0, 2, 1)) + mm[:, None, :3, 3]
+            flat = p.reshape(-1, 3)
+            d, j = look.query(flat) if isinstance(look, _Grid) else look.query(flat, workers=_par(p))
+            d = d.reshape(len(idx), n); j = j.reshape(len(idx), n)
+            ok = d < max_d * (1.0 - 0.7 * it / iters)
+            few = ok.sum(1) < 30
+            if few.any():  # poucos pares: essa pose falhou (como no ICP de uma pose só)
+                alive[idx[few]] = moving[idx[few]] = False
+                ms[idx[few]] = np.nan
+            j = np.where(ok, j, 0)
+            q, nn = tgt[j], tgt_n[j]
+            # em torno do centro da peça: a volta fica pequena quando a pose para, longe ou perto da origem
+            ctr = p.mean(1, keepdims=True)
+            a = np.concatenate([_cross(p - ctr, nn), nn], axis=2)
+            b = ((q - p) * nn).sum(-1)
+            aw = (a * ok[..., None]).transpose(0, 2, 1)
+            sol = np.linalg.solve(aw @ a + np.eye(6) * 1e-10, aw @ b[..., None])[..., 0]
+            st = np.tile(np.eye(4), (len(idx), 1, 1))
+            rot = _rotvecs(sol[:, :3])
+            st[:, :3, :3] = rot
+            st[:, :3, 3] = sol[:, 3:] + ctr[:, 0] - (rot @ ctr[:, 0, :, None])[..., 0]
+            upd = ~few
+            ms[idx[upd]] = st[upd] @ mm[upd]
+            moving[idx[(np.linalg.norm(sol, axis=1) < still) & upd]] = False
     res = [(np.eye(4), np.inf, 0.0)] * k
     gi = np.nonzero(~np.isnan(ms[:, 0, 0]))[0]
     if len(gi):
@@ -486,48 +530,89 @@ def _icp_batch(src, src_n, tgt, tgt_n, tree, ms, iters: int = 35, max_d: float =
     return res
 
 
-def _icp_batch_each(src, tgt, tgt_n, tree, ms, iters, max_d, valid, grid=None):
-    """`_icp_batch` com pontos próprios por pose (src: k×n×3; valid: k×n)."""
+def _icp_grid(src, tgt, tgt_n, grid, ms, iters, max_d, valid, groups=None, still: float = 1e-3) -> np.ndarray:
+    """As voltas do ICP ponto-a-plano na tabela de vizinhos, em precisão simples e em blocos que cabem no cache do
+    processador. src: k×n×3; valid: k×n; ms: k×4×4 → k×4×4 (NaN: a pose falhou). `groups` (o dono de cada pose): na
+    3ª volta só seguem as duas melhores poses de cada dono."""
     k, n = src.shape[:2]
-    valid = np.ones((k, n), bool) if valid is None else valid
-    nval = valid.sum(1)
+    org = tgt.mean(0)
+    table = np.concatenate([tgt - org, tgt_n], 1).astype(np.float32)
+    src = src.astype(np.float32)
+    lo, ih = (grid.lo - org).astype(np.float32), np.float32(1.0 / grid.h)
+    sx, sy, sz = (int(x) for x in grid.shape)
+    ms = np.array(ms, float)
+    ms[:, :3, 3] -= org
     alive = np.ones(k, bool)
+    step = max(1, 12000 // n)
+    need = np.minimum(30, 0.25 * valid.sum(1))  # poucos pares: a pose falhou
     for it in range(iters):
         idx = np.nonzero(alive)[0]
         if not len(idx):
             break
-        mm = ms[idx]
-        p = np.matmul(src[idx], mm[:, :3, :3].transpose(0, 2, 1)) + mm[:, None, :3, 3]
-        d, j = (grid or tree).query(p.reshape(-1, 3), **({} if grid else {"workers": _par(p)}))
-        d = d.reshape(len(idx), n); j = j.reshape(len(idx), n)
-        ok = (d < max_d * (1.0 - 0.7 * it / iters)) & valid[idx]
-        few = ok.sum(1) < 30
-        if few.any():
-            alive[idx[few]] = False
-            ms[idx[few]] = np.nan
-        q, nn = tgt[j], tgt_n[j]
-        a = np.concatenate([_cross(p, nn), nn], axis=2)
-        b = ((q - p) * nn).sum(-1)
-        aw = (a * ok[..., None]).transpose(0, 2, 1)
-        sol = np.linalg.solve(aw @ a + np.eye(6) * 1e-10, aw @ b[..., None])[..., 0]
+        lim = np.float32((max_d * (1.0 - 0.7 * it / iters)) ** 2)
+        lhs, rhs = np.empty((len(idx), 6, 6)), np.empty((len(idx), 6))
+        ctr, count, off = np.empty((len(idx), 3)), np.empty(len(idx)), np.empty(len(idx))
+        for c in range(0, len(idx), step):
+            i = idx[c:c + step]
+            sl = slice(c, c + len(i))
+            m = ms[i].astype(np.float32)
+            p = np.matmul(src[i], m[:, :3, :3].transpose(0, 2, 1)) + m[:, None, :3, 3]
+            q = np.clip((p - lo) * ih, -1.0, 1e6).astype(np.int32)  # antes de lo vira 0 ou -1: célula vazia da borda
+            x, y, z = q[..., 0], q[..., 1], q[..., 2]
+            inside = (x >= 0) & (x < sx) & (y >= 0) & (y < sy) & (z >= 0) & (z < sz)
+            j = np.where(inside, grid.idx[np.where(inside, (x * sy + y) * sz + z, 0)], -1)
+            t = table[j]
+            nn, e = t[..., 3:], t[..., :3] - p
+            ok = (np.einsum("...i,...i", e, e) < lim) & (j >= 0) & valid[i]
+            mid = p.mean(1, keepdims=True)  # em torno do centro da peça: a volta fica pequena quando a pose para
+            a = np.concatenate([_cross(p - mid, nn), nn], axis=2) * ok[..., None]
+            b = np.einsum("...i,...i", e, nn)
+            at = a.transpose(0, 2, 1)
+            lhs[sl] = at @ a
+            rhs[sl] = (at @ b[..., None])[..., 0]
+            count[sl] = ok.sum(1)
+            off[sl] = np.where(ok, np.abs(b), max_d * 0.5).sum(1) / np.maximum(valid[i].sum(1), 1)
+            ctr[sl] = mid[:, 0]
+        few = count < need[idx]
+        sol = np.linalg.solve(lhs + np.eye(6) * 1e-6, rhs[..., None])[..., 0]
+        rot = _rotvecs(sol[:, :3])
         st = np.tile(np.eye(4), (len(idx), 1, 1))
-        st[:, :3, :3] = _rotvecs(sol[:, :3]); st[:, :3, 3] = sol[:, 3:]
-        upd = ~few
-        ms[idx[upd]] = st[upd] @ mm[upd]
-        alive[idx[(np.linalg.norm(sol, axis=1) < 1e-6) & upd]] = False
+        st[:, :3, :3] = rot
+        st[:, :3, 3] = sol[:, 3:] + ctr - (rot @ ctr[..., None])[..., 0]
+        ms[idx] = st @ ms[idx]
+        ms[idx[few]] = np.nan
+        alive[idx[few | (np.linalg.norm(sol, axis=1) < still)]] = False
+        if groups is not None and it == 2:
+            g = groups[idx]
+            order = np.lexsort((np.where(few, np.inf, off), g))
+            first = np.r_[True, g[order][1:] != g[order][:-1]]
+            rank = np.arange(len(order)) - np.maximum.accumulate(np.where(first, np.arange(len(order)), 0))
+            lost = idx[order[rank >= 2]]
+            alive[lost] = False
+            ms[lost] = np.nan
+    ms[:, :3, 3] += org
+    return ms
+
+
+def _icp_batch_each(src, tgt, tgt_n, tree, ms, iters, max_d, valid, grid, groups=None):
+    """`_icp_batch` com pontos próprios por pose (src: k×n×3; valid: k×n): voltas na tabela, nota pela árvore."""
+    k, n = src.shape[:2]
+    nval = valid.sum(1)
+    ms = _icp_grid(src, tgt, tgt_n, grid, ms, iters, max_d, valid, groups)
     res = [(np.eye(4), np.inf, 0.0)] * k
     gi = np.nonzero(~np.isnan(ms[:, 0, 0]))[0]
     if len(gi):
         mm = ms[gi]
         p = np.matmul(src[gi], mm[:, :3, :3].transpose(0, 2, 1)) + mm[:, None, :3, 3]
-        d, j = tree.query(p.reshape(-1, 3), workers=_par(p))
-        d = d.reshape(len(gi), n); j = j.reshape(len(gi), n)
-        ok = (d < 0.25) & valid[gi]
-        pd = np.abs(((p - tgt[j]) * tgt_n[j]).sum(-1))
+        d, j = tree.query(p.reshape(-1, 3), distance_upper_bound=0.25, workers=_par(p))
+        ok = np.isfinite(d)
+        j = np.where(ok, j, 0)
+        pd = (((p.reshape(-1, 3) - tgt[j]) * tgt_n[j]).sum(-1) ** 2).reshape(len(gi), n)
+        ok = ok.reshape(len(gi), n) & valid[gi]
+        hits = ok.sum(1)
+        rms = np.sqrt((pd * ok).sum(1) / np.maximum(hits, 1))
         for r, g in enumerate(gi):
-            o = ok[r]
-            rms = float(np.sqrt(np.mean(pd[r][o] ** 2))) if o.any() else np.inf
-            res[g] = (ms[g], rms, float(o.sum() / max(nval[g], 1)))
+            res[g] = (ms[g], float(rms[r]) if hits[r] else np.inf, float(hits[r] / max(nval[g], 1)))
     return res
 
 
@@ -547,14 +632,15 @@ def _entry_src(entry: ScanbodyEntry):
     return c
 
 
-def _fit_many(reg: _Region, entries: list, coarse: bool = True, quick: bool = True, hint: str = "both") -> list:
+def _fit_many(reg: _Region, entries: list, coarse: bool = True, quick: bool = True, hint: str = "both",
+              light: bool = False) -> list:
     """`_fit_entry` (busca sem pose inicial, rápida ou grossa) para vários scanbodies de uma vez: as poses
     iniciais de todos entram num único ICP em lote (os que têm menos pontos são completados com pontos sem peso).
-    Mesmo resultado, sem uma chamada por scanbody."""
+    Mesmo resultado, sem uma chamada por scanbody. `light`: um terço dos pontos e sem medir a cobertura."""
     entries = list(entries)
     if not entries:
         return []
-    step = 10 if quick else 6
+    step = 30 if light else 10 if quick else 6
     iters = 8 if quick else 10
     srcs, owners, cands = [], [], []
     out: list = [None] * len(entries)
@@ -566,7 +652,7 @@ def _fit_many(reg: _Region, entries: list, coarse: bool = True, quick: bool = Tr
         cs = _starts_for(reg, src, top, coarse, quick, hint)
         srcs.append((src[::step], src_n[::step]))
         owners += [len(srcs) - 1] * len(cs)
-        cands += cs
+        cands.extend(cs)
         out[i] = len(srcs) - 1
     if cands:
         nmax = max(len(a) for a, _ in srcs)
@@ -575,7 +661,7 @@ def _fit_many(reg: _Region, entries: list, coarse: bool = True, quick: bool = Tr
             P[k, :len(a)] = a; N[k, :len(a)] = b; W[k, :len(a)] = True
         own = np.asarray(owners)
         runs = _icp_batch(P[own], N[own], reg.pts_c, reg.normals_c, reg.tree_c, cands, iters=iters, max_d=1.0,
-                          valid=W[own], grid=reg.grid_c)
+                          valid=W[own], grid=reg.grid_c, groups=own)
     best: dict = {}
     for (m, rms, inl), k in zip(runs if cands else [], owners):
         score = rms / max(inl, 1e-3)
@@ -589,15 +675,27 @@ def _fit_many(reg: _Region, entries: list, coarse: bool = True, quick: bool = Tr
         _, m, rms, inl = best[o]
         if not np.isfinite(rms):
             res.append(Fit(e, m, np.inf, 0.0, 0.0)); continue
-        res.append(Fit(e, m, rms, inl, _coverage(reg, e, m), 0.0, 1.0))
+        res.append(Fit(e, m, rms, inl, 0.0 if light else _coverage(reg, e, m, coarse=True), 0.0, 1.0))
     return res
 
 
-def _starts_for(reg: _Region, src, top: float, coarse: bool, quick: bool, hint: str) -> list:
+def _starts_for(reg: _Region, src, top: float, coarse: bool, quick: bool, hint: str) -> np.ndarray:
     """Poses iniciais da busca sem pose: eixo da arcada (e algumas inclinações) × giros, com o topo do scanbody no
-    topo do candidato; e o eixo da face plana do topo, se o scanbody parece inclinado."""
-    site = reg.site
-    cands = []
+    topo do candidato; e o eixo da face plana do topo, se o scanbody parece inclinado. k×4×4"""
+    key = (coarse, quick, hint)
+    if key not in reg.starts:  # só a altura do topo muda de um scanbody para outro
+        reg.starts[key] = _start_frames(reg.site, coarse, quick, hint)
+    rots, at = reg.starts[key]
+    ms = np.tile(np.eye(4), (len(rots), 1, 1))
+    if len(rots):
+        ms[:, :3, :3] = rots
+        ms[:, :3, 3] = at - rots[:, :, 2] * top
+    return ms
+
+
+def _start_frames(site: Site, coarse: bool, quick: bool, hint: str) -> tuple[np.ndarray, np.ndarray]:
+    """(giros k×3×3, onde fica o topo do eixo de cada um k×3)."""
+    rots, at = [], []
     perp = np.cross(site.up, [1.0, 0, 0] if abs(site.up[0]) < 0.9 else [0, 1.0, 0])
     perp /= np.linalg.norm(perp)
     spins = np.radians(np.arange(0, 360, 90 if quick else 45 if coarse else 15))
@@ -605,28 +703,25 @@ def _starts_for(reg: _Region, src, top: float, coarse: bool, quick: bool, hint: 
     for c in (site.face, site.cap):
         if c is not None and np.linalg.norm(c - site.top) > 0.8 and all(np.linalg.norm(c - o) > 0.8 for o in centers):
             centers.append(c)
+    if hint == "ring":  # um dente ou outra peça encostada puxa o centro estimado: tenta em volta da ponta
+        ax = site.axis if site.axis is not None else site.up
+        side = np.cross(ax, perp)
+        side /= np.linalg.norm(side)
+        for a in np.radians(np.arange(0, 360, 60)):
+            centers.append(site.top + RING_R * (np.cos(a) * np.cross(side, ax) + np.sin(a) * side))
     for tilt, az in ([] if hint == "only" else _tilts(True)[:1] if quick else _tilts(coarse)):
         if coarse and tilt > 0:  # nas inclinadas, giros mais espaçados: o ICP completa o resto
             spins = np.radians(np.arange(0, 360, 90))
         axis = Rotation.from_rotvec(Rotation.from_rotvec(site.up * az).apply(perp) * tilt).apply(site.up)
         for spin in spins:
             rot = _frame_from_axis(axis, spin)
-            m = np.eye(4)
-            m[:3, :3] = rot
-            m[:3, 3] = site.top - rot @ np.array([0, 0, top]) - axis * 0.2
-            cands.append(m)
+            rots.append(rot); at.append(site.top - axis * 0.2)
             for c in centers:  # e pelos centros estimados do topo
-                m2 = m.copy()
-                m2[:3, 3] = c - rot @ np.array([0, 0, top]) - axis * 0.1
-                cands.append(m2)
+                rots.append(rot); at.append(c - axis * 0.1)
     if site.axis is not None and hint != "none":  # scanbody inclinado: começa também pelo eixo da face do topo
         for spin in np.radians(np.arange(0, 360, 90 if (quick or coarse) else 30)):
-            rot = _frame_from_axis(site.axis, spin)
-            m = np.eye(4)
-            m[:3, :3] = rot
-            m[:3, 3] = site.center - rot @ np.array([0, 0, top])
-            cands.append(m)
-    return cands
+            rots.append(_frame_from_axis(site.axis, spin)); at.append(site.center)
+    return np.array(rots).reshape(-1, 3, 3), np.array(at).reshape(-1, 3)
 
 
 def _fit_entry(reg: _Region, entry: ScanbodyEntry, coarse: bool, start: np.ndarray | None = None,
@@ -650,7 +745,8 @@ def _fit_entry(reg: _Region, entry: ScanbodyEntry, coarse: bool, start: np.ndarr
         runs = _icp_batch(src[::step], src_n[::step], reg.pts_c, reg.normals_c, reg.tree_c, cands, iters=iters,
                           max_d=1.0, grid=reg.grid_c)
     else:
-        runs = _icp_batch(src, src_n, reg.pts, reg.normals, reg.tree, cands, iters=iters, max_d=0.6)
+        runs = _icp_batch(src, src_n, reg.pts, reg.normals, reg.tree, cands, iters=iters, max_d=0.6,
+                          rough=(reg.pts_c, reg.normals_c, reg.grid_c))
     for m, rms, inl in runs:
         score = rms / max(inl, 1e-3)
         if feat is not None and np.isfinite(rms):  # no refino, o chanfro no lugar também conta
@@ -693,10 +789,18 @@ _FEATURES: dict = {}
 TOP_FIRST = 4.0  # mm do topo usados primeiro para travar a profundidade
 
 
+def _entry_id(entry: ScanbodyEntry):
+    """Chave das contas guardadas por peça: muda se o arquivo da biblioteca for trocado com o programa aberto."""
+    k = entry.__dict__.get("_id")
+    if k is None:
+        k = entry.__dict__["_id"] = entry._cache_key() or (str(entry.path), entry.key)
+    return k
+
+
 def _feature_points(entry: ScanbodyEntry):
     """Pontos da malha que marcam a indexação (chanfro, plano, entalhe): os que fogem do contorno cilíndrico da
     própria altura ou ficam perto do ponto central de registro da biblioteca. Dão o giro; o corpo não dá."""
-    key = (str(entry.path), entry.scale)
+    key = _entry_id(entry)
     if key not in _FEATURES:
         pts, _ = entry.samples()
         v = np.asarray(entry.mesh.vertices)
@@ -709,15 +813,20 @@ def _feature_points(entry: ScanbodyEntry):
         mask = (pr < rmax[pb] - 0.15) & (pr > 0.4)  # o furo central não conta: é simétrico
         if entry.click is not None:
             mask |= np.linalg.norm(pts - np.asarray(entry.click), axis=1) < 1.6
-        _FEATURES[key] = pts[mask] if mask.sum() >= 25 else None
+        hit = pts[mask]
+        _FEATURES[key] = hit[:: 1 + len(hit) // 400] if len(hit) >= 25 else None
     return _FEATURES[key]
 
 
 def _feature_cost(reg: _Region, feat: np.ndarray, m: np.ndarray) -> float:
-    w = feat @ m[:3, :3].T + m[:3, 3]
+    return float(_feature_costs(reg, feat @ m[:3, :3].T + m[:3, 3]))
+
+
+def _feature_costs(reg: _Region, w: np.ndarray) -> np.ndarray:
+    """Distância média (até 0,6 mm) dos pontos de indexação ao escaneamento; w: … × n × 3 → …"""
     d, j = reg.tree.query(w)
-    plane = np.abs(np.einsum("ij,ij->i", w - reg.pts[j], reg.normals[j]))
-    return float(np.minimum(np.where(d < 0.8, plane, d), 0.6).mean())
+    plane = np.abs(((w - reg.pts[j]) * reg.normals[j]).sum(-1))
+    return np.minimum(np.where(d < 0.8, plane, d), 0.6).mean(-1)
 
 
 def _refine_top_and_spin(reg: _Region, entry: ScanbodyEntry, m: np.ndarray) -> np.ndarray:
@@ -727,7 +836,8 @@ def _refine_top_and_spin(reg: _Region, entry: ScanbodyEntry, m: np.ndarray) -> n
     top = float(entry.mesh.vertices[:, 2].max())
     keep = ((pts[:, 2] - entry.platform_z) > CUT_BASE) & (pts[:, 2] > top - TOP_FIRST)
     if keep.sum() >= 60:
-        m2, rms, inl = _icp(pts[keep], nrm[keep], reg.pts, reg.normals, reg.tree, m, iters=15, max_d=0.5)
+        m2, rms, inl = _icp_batch(pts[keep], nrm[keep], reg.pts, reg.normals, reg.tree, [m], iters=15, max_d=0.5,
+                                  rough=(reg.pts_c, reg.normals_c, reg.grid_c), final=3)[0]
         if np.isfinite(rms) and inl >= 0.3:
             m = m2
     feat = _feature_points(entry)
@@ -735,20 +845,26 @@ def _refine_top_and_spin(reg: _Region, entry: ScanbodyEntry, m: np.ndarray) -> n
         origin, axis = m[:3, 3], m[:3, 2]
         best_m, best_c = m, _feature_cost(reg, feat, m)
         base_c = best_c
-        for deg in range(-180, 180, 6):
-            r = np.eye(4)
-            r[:3, :3] = Rotation.from_rotvec(axis * np.radians(deg)).as_matrix()
-            r[:3, 3] = origin - r[:3, :3] @ origin
-            c = _feature_cost(reg, feat, r @ m)
-            if c < best_c:
-                best_m, best_c = r @ m, c
+        few = feat[:: 1 + len(feat) // 120]  # a varredura só escolhe o ponto de partida; quem acerta é o encaixe
+        degs = np.arange(-180, 180, 6)
+        turn = _rotvecs(axis * np.radians(degs)[:, None])
+        rel = few @ m[:3, :3].T + m[:3, 3] - origin
+        costs = _feature_costs(reg, np.matmul(rel, turn.transpose(0, 2, 1)) + origin)
+        i = int(np.argmin(costs))
+        r = np.eye(4)
+        r[:3, :3] = turn[i]
+        r[:3, 3] = origin - turn[i] @ origin
+        c = _feature_cost(reg, feat, r @ m)
+        if c < best_c:
+            best_m, best_c = r @ m, c
         if best_c < base_c * 0.97:
             m = best_m
     return m
 
 
-def _coverage(reg: _Region, entry: ScanbodyEntry, m: np.ndarray) -> float:
-    """Fração do escaneamento dentro do cilindro do scanbody (acima da gengiva) que o scanbody explica."""
+def _coverage(reg: _Region, entry: ScanbodyEntry, m: np.ndarray, coarse: bool = False) -> float:
+    """Fração do escaneamento dentro do cilindro do scanbody (acima da gengiva) que o scanbody explica. `coarse`: na
+    triagem, com a versão rala do escaneamento."""
     # a árvore das amostras fica no referencial do próprio scanbody (montada uma vez): o escaneamento é que vai
     # para esse referencial (transformação rígida: as distâncias são as mesmas)
     c = entry.__dict__.get("_cov")
@@ -759,13 +875,13 @@ def _coverage(reg: _Region, entry: ScanbodyEntry, m: np.ndarray) -> float:
                                       float(v[:, 2].max()), float(v[:, 2].min()))
     tree, r, top, zmin = c
     inv = np.linalg.inv(m)
-    loc = reg.pts @ inv[:3, :3].T + inv[:3, 3]
+    loc = (reg.pts_c if coarse else reg.pts) @ inv[:3, :3].T + inv[:3, 3]
     z = loc[:, 2] - entry.platform_z
     # só a altura que a malha desenha: muitas bibliotecas trazem apenas o topo do scanbody (o corpo de baixo,
     # que aparece no escaneamento, não está na malha e não pode contar contra ela)
     env = (np.einsum("ij,ij->i", loc[:, :2], loc[:, :2]) < (r + 0.15) ** 2) & (z > CUT_BASE + 1.0) \
         & (loc[:, 2] > zmin + 0.3) & (loc[:, 2] < top + 2.0)
-    if env.sum() < 30:
+    if env.sum() < (10 if coarse else 30):
         return 0.0
     d = tree.query(loc[env], distance_upper_bound=0.3)[0]
     return float((d < 0.3).mean())
@@ -843,7 +959,7 @@ _PROFILES: dict = {}
 
 def _profile(entry: ScanbodyEntry, depth: float = 6.0, step: float = 0.5) -> np.ndarray:
     """Perfil da parte à vista: raio máximo e raio quadrático médio por faixa de altura, contando do topo."""
-    key = (str(entry.path), entry.scale)
+    key = _entry_id(entry)
     if key not in _PROFILES:
         v = np.asarray(entry.mesh.vertices)
         z = v[:, 2].max() - v[:, 2]
@@ -872,6 +988,55 @@ def _same_shape_candidates(best: ScanbodyEntry, entries: list, tol: float = 0.16
         if d <= tol:
             out.append((d, e))
     return [e for _, e in sorted(out, key=lambda x: x[0])[:limit]]
+
+
+_OUTLINES: dict = {}
+
+
+def _outline(entry: ScanbodyEntry, depth: float = 5.5, step: float = 0.5) -> np.ndarray:
+    """Raio máximo em cortes a cada `step` a partir do topo (0 = sem corte): medido onde as arestas cruzam cada altura,
+    então não muda com a triangulação do arquivo."""
+    key = _entry_id(entry)
+    if key not in _OUTLINES:
+        v = np.asarray(entry.mesh.vertices, float)
+        z = v[:, 2].max() - v[:, 2]
+        f = np.asarray(entry.mesh.faces)
+        f = f[z[f].min(axis=1) <= depth]
+        a, b = f[:, [0, 1, 2]].ravel(), f[:, [1, 2, 0]].ravel()
+        out = []
+        for h in np.arange(step / 2, depth, step):
+            m = (z[a] - h) * (z[b] - h) < 0
+            p, q = a[m], b[m]
+            if not len(p):
+                out.append(0.0)
+                continue
+            w = ((h - z[p]) / (z[q] - z[p]))[:, None]
+            out.append(float(np.linalg.norm(v[p, :2] * (1 - w) + v[q, :2] * w, axis=1).max()))
+        _OUTLINES[key] = np.asarray(out)
+    return _OUTLINES[key]
+
+
+def _same_outline(best: ScanbodyEntry, entries: list, skip: set, tol: float = 0.02, limit: int = 12) -> list:
+    """Modelos de contorno igual ao do `best` que a comparação por vértices (_profile) deixou de fora: ela muda com a
+    triangulação do arquivo. O encaixe confirma cada um (um chanfro diferente não aparece no contorno)."""
+    top, pb = _profile(best)[0, 0], _outline(best)
+    out: list = []
+    for e in entries:
+        if str(e.path) == str(best.path) or str(e.path) in skip:
+            continue
+        if abs(_profile(e)[0, 0] - top) > 0.05:  # o topo já é outro: nem precisa dos cortes
+            continue
+        both = (_outline(e) > 0) & (pb > 0)
+        if both.sum() < 10 or float(np.abs(_outline(e) - pb)[both].max()) > tol:
+            continue
+        pe = _profile(e)
+        for q in out:  # cópias da mesma malha em outras pastas: encaixa uma só
+            if float(np.abs(pe - _profile(q)).max()) < 0.005:
+                _SHAPE_GROUP.setdefault(str(q.path), set()).add(str(e.path))
+                break
+        else:
+            out.append(e)
+    return out[:limit]
 
 
 def _consistent(scan, pending: list, margin: float = 0.10) -> list:
@@ -936,7 +1101,7 @@ def _polish_spin(pending):
         best = min(cands, key=lambda f: f.score)
         # giro duvidoso: outra posição bem diferente (indexação a > 0,15 mm) com nota quase igual
         feat = _feature_points(best.entry)
-        if len(feat):
+        if feat is not None:  # peça lisa, sem indexação: o giro não existe
             a = feat @ best.matrix[:3, :3].T + best.matrix[:3, 3]
             best.spin_unsure = any(
                 f.score <= best.score + UNSURE_SPIN and
@@ -955,7 +1120,8 @@ def _tie_jobs(site, reg, top, entries) -> list:
     # a mesma peça em pastas de vários sistemas (às vezes com outra malha) ocuparia todas as vagas: encaixa uma de
     # cada perfil e, se ela empatar, as do mesmo perfil empatam junto (_SHAPE_GROUP)
     reps: list = []
-    for e in _same_shape_candidates(best.entry, entries, limit=400):
+    near = _same_shape_candidates(best.entry, entries, limit=400)
+    for e in near:
         pe = _profile(e)
         for r in reps:
             pr = _profile(r)
@@ -966,6 +1132,7 @@ def _tie_jobs(site, reg, top, entries) -> list:
         else:
             reps.append(e)
     cands = [e for e in reps if str(e.path) not in have][:14]
+    cands += _same_outline(best.entry, entries, have | {str(e.path) for e in near})
     return [(site, reg, e, _top_aligned(best, e)) for e in cands]
 
 
@@ -991,7 +1158,10 @@ def _build_found(site: Site, reg: _Region, top: list, entries: list, all_entries
     if tie_fits is None:  # de forma igual à do escolhido: confirma com o encaixe de verdade (topos alinhados)
         tie_fits = _fine_fits(None, _tie_jobs(site, reg, top, entries))
     # formato idêntico na parte à vista: a cobertura/inliers mudam com o comprimento enterrado, então só o rms conta
-    tied += [f for f in tie_fits if np.isfinite(f.rms) and f.rms <= best.rms + TIE_RMS and f.inliers >= 0.6]
+    # (os que só têm o contorno igual, ver _same_outline, precisam encaixar quase por inteiro: o chanfro pode ser outro)
+    near = {str(e.path) for e in _same_shape_candidates(best.entry, entries, limit=400)}
+    tied += [f for f in tie_fits if np.isfinite(f.rms) and f.rms <= best.rms + TIE_RMS
+             and f.inliers >= (0.6 if str(f.entry.path) in near else 0.85)]
     tied_paths = {str(f.entry.path) for f in tied} | {str(best.entry.path)}
     for t in list(tied_paths):
         tied_paths |= _SHAPE_GROUP.get(t, set())
@@ -1012,7 +1182,8 @@ def _build_found(site: Site, reg: _Region, top: list, entries: list, all_entries
     tops = [float(e.mesh.vertices[:, 2].max()) - e.platform_z for e in fnd.equivalents]
     depth_amb = (max(tops) - min(tops)) > 0.3 if tops else False
     fnd.depth_ambiguous = depth_amb
-    fnd.uncertain = bool(getattr(best, "spin_unsure", False) or rival <= best.score + UNSURE_MODEL or depth_amb)
+    weak = not best.accepted or best.rms > WEAK_RMS  # encaixe fraco (só passa quando o usuário indicou o lugar)
+    fnd.uncertain = bool(getattr(best, "spin_unsure", False) or rival <= best.score + UNSURE_MODEL or depth_amb or weak)
     return fnd
 
 
@@ -1042,11 +1213,16 @@ def find_at(scan: trimesh.Trimesh, entries: list, point, up=None, known: list | 
     if f is not None:
         return f
     cands = [s for s in find_sites(scan, up, max_sites=60, min_height=1.2) if np.linalg.norm(s.top - point) < 9.0]
-    if cands:
-        site = min(cands, key=lambda s: np.linalg.norm(s.top - point))
-    else:  # sem ponta clara: o ponto mais alto (para o lado "para cima") perto do clique
-        site = _highest(np.asarray(scan.vertices, float), point, up)
-    return _find_thin(scan, entries, [site] if site is not None else [], known, index)
+    sites = [min(cands, key=lambda s: np.linalg.norm(s.top - point))] if cands else []
+    # e o ponto mais alto (para o lado "para cima") perto do clique: a ponta mais próxima pode ser de um vizinho
+    high = _highest(np.asarray(scan.vertices, float), point, up)
+    if high is not None and all(np.linalg.norm(high.top - s.top) > 1.0 for s in sites):
+        sites.append(high)
+    sites.sort(key=lambda s: np.linalg.norm(s.top - point))
+    # e o próprio clique: uma peça baixa encostada num dente não é ponta, e as duas de cima caem no dente
+    if all(np.linalg.norm(s.top - point) > 1.0 for s in sites):
+        sites.append(Site(point.copy(), up.copy(), 0.0))
+    return _find_thin(scan, entries, sites, known, index, click=point)
 
 
 AREA_MARGIN = 2.5  # mm em volta da área pintada que também entram na busca (a pintura nunca pega a peça inteira)
@@ -1169,8 +1345,16 @@ def _find_bar(scan, entries, points, up, index, area=None, full=None, known=()) 
     return _build_found(site, reg, fits, _unique(bars), list(entries), index, tie_fits=[])
 
 
-def _find_thin(scan, entries, sites, known, index, area=None) -> Found | None:
-    """Scanbody comum nas pontas indicadas: fica a de melhor encaixe."""
+CLICK_TOUCH = 1.5  # mm: a peça achada tem de passar a até isto do clique
+
+
+def _touches(f: Fit, point) -> bool:
+    p = f.entry.samples()[0] @ f.matrix[:3, :3].T + f.matrix[:3, 3]
+    return float(np.linalg.norm(p - point, axis=1).min()) <= CLICK_TOUCH
+
+
+def _find_thin(scan, entries, sites, known, index, area=None, click=None) -> Found | None:
+    """Scanbody comum nas pontas indicadas: fica a de melhor encaixe (com `click`, só vale a que passa por ele)."""
     from . import wide
     uniq = [e for e in _unique(entries) if not wide.is_wide(e)]
     known = [e for e in (known or []) if not wide.is_wide(e)]
@@ -1179,6 +1363,9 @@ def _find_thin(scan, entries, sites, known, index, area=None) -> Found | None:
     best = None
     for site in sites:
         r = _match_site(scan, site, uniq, known)
+        if r is not None and click is not None:
+            ok = [f for f in r[1] if _touches(f, click)]
+            r = (r[0], ok) if ok else None
         if r is not None and (best is None or r[1][0].score < best[2][0].score):
             best = (site, *r)
             if r[1][0].accepted and r[1][0].rms <= POOR_RMS:
@@ -1196,21 +1383,17 @@ def _match_site(scan, site, uniq, known):
         reg = _Region(scan, site)
     except ValueError:
         return None
-    by_size: dict = {}
-    for e in uniq:
-        by_size.setdefault((round(e.radius, 1), round(e.height)), e)
-    sample = [by_size[k] for k in sorted(by_size)]  # em ordem de raio e altura: a amostra cobre todos os tamanhos
-    sample = _spread(sample, DIVERSE)
-    first = _unique([*(known or []), *sample]) if len(uniq) > DIVERSE else uniq
-    quick = sorted(_pmap(lambda e: _fit_entry(reg, e, coarse=True, quick=True), first), key=lambda f: f.score)
-    if len(uniq) > len(first) and quick[0].inliers < QUICK_SURE:
-        done = {str(e.path) for e in first}
-        rest = [e for e in uniq if str(e.path) not in done]
-        quick = sorted(quick + _pmap(lambda e: _fit_entry(reg, e, coarse=True, quick=True), rest), key=lambda f: f.score)
-    shortlist = [f.entry for f in quick[:SHORTLIST]]
-    coarse = sorted(_pmap(lambda e: _fit_entry(reg, e, coarse=True), shortlist), key=lambda f: f.score)
+    # um ponto só: olha a biblioteca toda, sem amostra
+    hint = "both"
+    quick = _screen(reg, uniq, hint)
+    if max(f.inliers for f in quick) < QUICK_SURE:
+        hint = "ring"
+        quick += _screen(reg, uniq, hint)
+    quick.sort(key=lambda f: f.rough)
+    shortlist = _unique([f.entry for f in quick[:SHORTLIST]])
+    coarse = sorted(_fit_many(reg, shortlist, coarse=True, quick=False, hint=hint), key=lambda f: f.rough)
     top = _pmap(lambda f: _fit_entry(reg, f.entry, coarse=False, start=f.matrix),
-                [f for f in coarse[:6] if np.isfinite(f.rms)])
+                [f for f in coarse[:8] if np.isfinite(f.rms)])
     top.sort(key=lambda f: f.score)
     ok = [f for f in top if f.accepted] or [f for f in top if f.rms <= 0.2 and f.inliers >= 0.5]
     if not ok:
@@ -1263,6 +1446,19 @@ def _spread(items: list, n: int) -> list:
     return [items[i] for i in np.unique(np.linspace(0, len(items) - 1, n).round().astype(int))]
 
 
+def _screen(reg, entries, hint) -> list:
+    """Triagem de muitos scanbodies: uma passada leve em todos e a normal nos LIGHT_KEEP melhores. Os outros voltam com
+    cobertura zero (ficam no fim da fila)."""
+    entries = list(entries)
+    if len(entries) <= 1.5 * LIGHT_KEEP:
+        return _chunked(lambda es: _fit_many(reg, es, coarse=True, quick=True, hint=hint), entries)
+    light = _chunked(lambda es: _fit_many(reg, es, coarse=True, quick=True, hint=hint, light=True), entries, size=96)
+    light.sort(key=lambda f: 1.0 - f.inliers + 4.0 * (f.rms if np.isfinite(f.rms) else 1.0))
+    good = _chunked(lambda es: _fit_many(reg, es, coarse=True, quick=True, hint=hint),
+                    [f.entry for f in light[:LIGHT_KEEP]])
+    return good + light[LIGHT_KEEP:]
+
+
 def _chunked(fn, items, size: int = 48) -> list:
     """Lotes de até `size` scanbodies (cada lote é um ICP grande)."""
     items = list(items)
@@ -1284,18 +1480,25 @@ def _identify_site(scan, site, entries, sample, pre, known=(), deep=False):
     hint = "none"
     quick_many = lambda es: _fit_many(reg, es, coarse=True, quick=True, hint=hint)  # noqa: E731
     # triagem: em pé e, se a face do topo parece inclinada, também pelo eixo dela (scanbody inclinado)
-    if max(f.inliers for f in _fit_many(reg, pre, coarse=True, quick=True,
-                                        hint="none" if site.axis is None else "both")) < QUICK_DROP:
-        return None
+    ring = weak = False
+    seen = max(f.inliers for f in _fit_many(reg, pre, coarse=True, quick=True,
+                                            hint="none" if site.axis is None else "both"))
+    if seen < QUICK_DROP:  # pode ser o centro puxado por um vizinho ou um formato que a amostra pequena não tem
+        around = max(f.inliers for f in _fit_many(reg, pre, coarse=True, quick=True, hint="ring"))
+        if max(seen, around) < WEAK_DROP:
+            return None
+        weak = True
+        if around > seen + 0.02:
+            ring, hint = True, "ring"
     first = list({str(e.path): e for e in [*known, *sample]}.values())
     quick = sorted(quick_many(first), key=lambda f: f.rough)
-    if site.axis is not None and quick[0].inliers < QUICK_SURE:
+    if not ring and site.axis is not None and quick[0].inliers < QUICK_SURE:
         tilted = _fit_many(reg, first, coarse=True, quick=True, hint="only")
         quick = sorted([min(a, b, key=lambda f: f.rough) for a, b in
                         zip(sorted(quick, key=lambda f: str(f.entry.path)),
                             sorted(tilted, key=lambda f: str(f.entry.path)))], key=lambda f: f.rough)
         hint = "both"
-    drop = EXTRA_DROP if site.extra and not deep else QUICK_DROP
+    drop = EXTRA_DROP if site.extra and not deep else WEAK_SURE if weak else QUICK_DROP
     done = {str(e.path) for e in first}
     if NEAR_TRY <= quick[0].inliers < drop:
         # no limite: a amostra pode só não ter um parecido (formato raro). Antes de desistir, os de tamanho vizinho
@@ -1303,13 +1506,21 @@ def _identify_site(scan, site, entries, sample, pre, known=(), deep=False):
         near = [e for e in entries if str(e.path) not in done and
                 any(abs(e.radius - r.radius) <= NEAR_R and abs(e.height - r.height) <= NEAR_H for r in refs)]
         if near:
-            quick = sorted(quick + _chunked(quick_many, near), key=lambda f: f.rough)
+            quick = sorted(quick + _screen(reg, near, hint), key=lambda f: f.rough)
             done |= {str(e.path) for e in near}
     if quick[0].inliers < drop:
-        return None
+        best = max(f.inliers for f in quick)
+        if site.extra or best < WEAK_DROP:
+            return None
+        # ponta de verdade ou dente? Com a biblioteca toda dá para saber: o modelo certo encaixa com pouco erro
+        done = {str(f.entry.path) for f in quick}
+        quick = sorted(quick + _screen(reg, [e for e in entries if str(e.path) not in done], hint),
+                       key=lambda f: f.rough)
+        if quick[0].inliers < QUICK_SURE or quick[0].rms > WEAK_RMS:
+            return None
     if len(entries) > len(first) and quick[0].inliers < QUICK_SURE:
         rest = [e for e in entries if str(e.path) not in done]
-        quick = sorted(quick + _chunked(quick_many, rest), key=lambda f: f.rough)
+        quick = sorted(quick + _screen(reg, rest, hint), key=lambda f: f.rough)
         if quick[0].inliers < QUICK_MIN_INLIERS:
             return None
     else:
@@ -1319,30 +1530,43 @@ def _identify_site(scan, site, entries, sample, pre, known=(), deep=False):
         near = [e for e in entries if str(e.path) not in done and
                 any(abs(e.radius - r.radius) <= NEAR_R and abs(e.height - r.height) <= NEAR_H for r in refs)]
         if near:
-            quick = sorted(quick + _chunked(quick_many, near), key=lambda f: f.rough)
+            quick = sorted(quick + _screen(reg, near, hint), key=lambda f: f.rough)
     shortlist = [f.entry for f in quick[:SHORTLIST]]
-    coarse = sorted(_fit_many(reg, shortlist, coarse=True, quick=False), key=lambda f: f.rough)
+    full = "ring" if ring else "both"
+    coarse = sorted(_fit_many(reg, shortlist, coarse=True, quick=False, hint=full), key=lambda f: f.rough)
     top = _pmap(lambda f: _fit_entry(reg, f.entry, coarse=False, start=f.matrix),
                 [f for f in coarse[:8] if np.isfinite(f.rms)])
     top.sort(key=lambda f: f.score)
     # a triagem teve certeza de que é um scanbody, mas o melhor encaixe ficou ruim: o modelo certo ficou fora da
     # lista curta. Olha a biblioteca toda (os que ainda não foram testados) e refaz com a nova lista curta
-    if deep and len(entries) > len(quick):
+    if any(f.accepted for f in top):
+        site.memo = (reg, hint, full, quick, coarse, top)
+    return _whole_library(site, entries) if deep else _pick(top, coarse)
+
+
+def _pick(top, coarse):
+    top = [f for f in top if f.accepted]
+    return (top, coarse) if top else None
+
+
+def _whole_library(site, entries):
+    """Continua a busca de `_identify_site` (guardada em `site.memo`) nos modelos que ela ainda não olhou."""
+    if site.memo is None:
+        return None
+    reg, hint, full, quick, coarse, top = site.memo
+    if len(entries) > len(quick):
         seen_q = {str(f.entry.path) for f in quick}
         rest = [e for e in entries if str(e.path) not in seen_q]
-        quick2 = sorted(quick + _chunked(quick_many, rest), key=lambda f: f.rough)
+        quick2 = sorted(quick + _screen(reg, rest, hint), key=lambda f: f.rough)
         tried = {str(f.entry.path) for f in coarse}
         short2 = [f.entry for f in quick2[:SHORTLIST] if str(f.entry.path) not in tried]
         if short2:
-            c2 = sorted(_fit_many(reg, short2, coarse=True, quick=False), key=lambda f: f.rough)
+            c2 = sorted(_fit_many(reg, short2, coarse=True, quick=False, hint=full), key=lambda f: f.rough)
             coarse = sorted(coarse + c2, key=lambda f: f.rough)
             t2 = _pmap(lambda f: _fit_entry(reg, f.entry, coarse=False, start=f.matrix),
                        [f for f in c2[:8] if np.isfinite(f.rms)])
             top = sorted(top + t2, key=lambda f: f.score)
-    top = [f for f in top if f.accepted]
-    if not top:
-        return None
-    return top, coarse
+    return _pick(top, coarse)
 
 
 # ---------- processos: cada candidato num núcleo (o Python com threads fica preso no GIL) ----------
@@ -1565,13 +1789,14 @@ def _run_sites(scan, sites, entries, sample, pre, say):
     # modelo certo ficou fora da lista curta. Esses pontos olham a biblioteca toda
     rms = [o[1][0].rms for o in out if o is not None]
     if rms:
-        poor = max(POOR_RMS, 1.8 * float(np.median(rms)))
-        redo = [i for i, o in enumerate(out) if o is not None and o[1][0].rms > poor]
+        poor = max(FINE_RMS, 1.4 * float(np.median(rms)))
+        redo = [i for i, o in enumerate(out) if o is not None and
+                (o[1][0].rms > poor or o[1][0].inliers < 0.93 or o[1][0].coverage < 0.9)]
 
         def deep(i):
             _LOCAL.single = len(redo) > 1
             try:
-                return i, _identify_site(scan, sites[i], entries, sample, pre, list(known.values()), deep=True)
+                return i, _whole_library(sites[i], entries)
             finally:
                 _LOCAL.single = False
         from concurrent.futures import ThreadPoolExecutor

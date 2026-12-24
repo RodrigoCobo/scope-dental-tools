@@ -68,12 +68,13 @@ def _icp(src, tgt, tgtn, tree, m, iters=30, trim=0.7, maxd=1.5):
         if s.sum() < 20:
             break
         p, q, n = x[s], tgt[j[s]], tgtn[j[s]]
-        a = np.c_[np.cross(p, n), n]
+        c = p.mean(0)  # em torno do centro: as contas ficam estáveis longe da origem e a volta some quando a pose para
+        a = np.c_[_cross(p - c, n), n]
         b = -np.einsum("ij,ij->i", p - q, n)
-        sol, *_ = np.linalg.lstsq(a, b, rcond=None)
-        st = np.eye(4); st[:3, :3] = _rotvec(sol[:3]); st[:3, 3] = sol[3:]
+        sol = np.linalg.solve(a.T @ a + np.eye(6) * 1e-9, a.T @ b)
+        st = np.eye(4); st[:3, :3] = _rotvec(sol[:3]); st[:3, 3] = sol[3:] + c - st[:3, :3] @ c
         m = st @ m
-        if np.linalg.norm(sol) < 1e-6:
+        if np.linalg.norm(sol) < 1e-4:  # ~1 µm
             break
     return m
 
@@ -196,6 +197,7 @@ class _Model:
         dp, df = trimesh.sample.sample_surface_even(m, 25000, seed=3)
         self.dense = np.asarray(dp, float)
         self.dense_n = np.asarray(m.face_normals, float)[df]
+        self.dense_tree = cKDTree(self.dense)
 
 
 def _grade(model: _Model, m, loc, locn, tree):
@@ -209,13 +211,13 @@ def _grade(model: _Model, m, loc, locn, tree):
         plane = np.abs(np.einsum("ij,ij->i", top - loc[j], locn[j]))
         seen = float((np.where(d < SEEN_REACH, np.minimum(plane, d), d) <= SEEN).mean())
     # pontos do escaneamento perto da peça: a distância deles até a superfície dela (ponto-a-plano)
-    dense = _apply(m, model.dense)
-    dn = model.dense_n @ m[:3, :3].T
-    d0, j = cKDTree(dense).query(loc, distance_upper_bound=NEAR)
+    # (no referencial da peça, que já está indexada: a transformação é rígida e as distâncias são as mesmas)
+    own = (loc - m[:3, 3]) @ m[:3, :3]
+    d0, j = model.dense_tree.query(own, distance_upper_bound=NEAR)
     ok = np.isfinite(d0)
     if ok.sum() < 50:
         return np.inf, seen, 0
-    d = np.abs(np.einsum("ij,ij->i", loc[ok] - dense[j[ok]], dn[j[ok]]))
+    d = np.abs(np.einsum("ij,ij->i", own[ok] - model.dense[j[ok]], model.dense_n[j[ok]]))
     return (float(np.median(d)) if len(d) > 50 else np.inf), seen, int((d <= 0.1).sum())
 
 
@@ -362,7 +364,7 @@ def identify_wide(scan: trimesh.Trimesh, entries: list, up, progress=None, point
             graded = []
 
             def model_fit(md):
-                m = _icp(md.src[::2], loc, locn, tree, m0, iters=25)
+                m = _icp(md.src[::4], loc, locn, tree, m0, iters=25)
                 m = _icp(md.src, loc, locn, tree, m, iters=20, trim=0.6)
                 return md, m, _grade(md, m, loc, locn, tree)
 

@@ -1,5 +1,14 @@
 # Changelog
 
+## Scanbody swap 0.4.0
+
+* New simpler screen, in the same style as the occlusal adjustment: the scanbodies found, the model that goes in, and one button to swap them all.
+* Finds the scanbodies up to three times faster, and finds more of them: short ones, tilted ones and ones next to teeth.
+* When models look the same above the gum but have different lengths, Scope asks which one was used, because the implant depth depends on it.
+* Adding a scanbody with a click only accepts one at that spot, and a weak fit is always marked to check.
+* Warns when the new model is for another implant connection.
+* The saved file is checked before it replaces an older one. Scan colors are kept, and the original scan is never overwritten.
+
 ## 0.4.1
 
 * The home screen shows the size of each tool separately from the shared libraries, which are downloaded only once. Before, every tool showed the same total.

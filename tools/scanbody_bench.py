@@ -180,7 +180,7 @@ def score_arch(found, truth, scan=None):
         # verdadeira na pose verdadeira. Vale também quando o modelo achado é outro de formato idêntico.
         from scipy.spatial import cKDTree
         fe = detect._feature_points(best.entry)
-        fp = fe if len(fe) else best.entry.samples()[0][::20]
+        fp = fe if fe is not None and len(fe) else best.entry.samples()[0][::20]
         vis = fp[:, 2] > best.entry.mesh.vertices[:, 2].max() - 5.0  # só a parte à vista (os 5 mm de cima)
         fp = fp[vis] if vis.sum() > 10 else fp
         a = fp @ best.matrix[:3, :3].T + best.matrix[:3, 3]

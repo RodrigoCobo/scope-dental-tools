@@ -4,15 +4,17 @@ original (a oclusão do scanner) é a mesma no arquivo exportado."""
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 import numpy as np
 import pyvista as pv
-from PySide6.QtCore import QSettings, QSize, Qt, QTimer, Signal
-from PySide6.QtGui import QColor, QFont, QIcon, QImage, QPixmap
+from PySide6.QtCore import QEvent, QSettings, QSize, Qt, Signal
+from PySide6.QtGui import QColor, QFont, QIcon, QImage, QPainter, QPixmap
 from PySide6.QtWidgets import (
-    QCheckBox, QComboBox, QDialog, QMenu, QDialogButtonBox, QFileDialog, QLineEdit, QTreeWidget, QTreeWidgetItem, QFrame, QHBoxLayout, QLabel, QListWidget, QListWidgetItem, QMessageBox,
-    QApplication, QProgressBar, QPushButton, QSizePolicy, QStackedWidget, QVBoxLayout, QWidget,
+    QApplication, QComboBox, QDialog, QDialogButtonBox, QFileDialog, QFrame, QHBoxLayout, QLabel, QLineEdit,
+    QListWidget, QListWidgetItem, QMessageBox, QPushButton, QSizePolicy, QStackedWidget, QTreeWidget, QTreeWidgetItem,
+    QVBoxLayout, QWidget,
 )
 from pyvistaqt import QtInteractor
 
@@ -20,16 +22,15 @@ from ..colors import fit_colors, fit_gradient_css
 from ..meshes import SUPPORTED_MESH_EXTENSIONS, load_mesh
 from ..scanbody.detect import Found, estimate_up, find_at, find_in_area, identify, refit
 from ..scanbody.library import ScanbodyEntry, compatible_many, default_root, scan_library, usable
-from ..scanbody.swap import Swap, apply_swaps, check_swap, make_swap, removal_mask, verify_export
+from ..scanbody.swap import Swap, check_swap, export_result, make_swap, removal_mask
 from ..i18n import num, t
 from . import theme
 from .area_paint import AreaPaint
 from .icons import brand_logo, icon
-from .widgets import DropZone, LoadingRing, round_button, section_title, start_task  # noqa: F401  (LoadingRing: outras telas importam daqui)
+from .widgets import DropZone, LoadingRing, disposable, round_button, start_task
 
 SCAN_COLOR = np.array([226, 220, 208], np.uint8)
 NEW_COLOR = np.array([42, 165, 149], np.uint8)
-OLD_COLOR = "#e2aa3f"
 HEAT_MAX = 0.30  # mm: vermelho
 LOOK = dict(specular=0.35, specular_power=25, ambient=0.2, diffuse=0.85, backface_params={"ambient": 0.45, "diffuse": 0.5})
 PAGE_DROP, PAGE_LOADING, PAGE_VIEW = range(3)
@@ -67,80 +68,65 @@ def pretty(e: ScanbodyEntry) -> str:
     return f"{maker} — {name}"
 
 
-def _work(path, root, progress=None):
-    """Tarefa em segundo plano: lê a arcada e a biblioteca e identifica os scanbodies."""
-    say = progress or (lambda _m: None)
-    say("loading.arch")
+def _open_scan(path):
+    """Lê a arcada; triângulos com coordenada inválida (arquivo com defeito) ficam de fora."""
     scan = load_mesh(path)
-    say("loading.lib")
-    entries, warns = usable(scan_library(root))
-    found = identify(scan, entries, say) if entries else []
-    for f in found:
+    bad = ~np.isfinite(scan.vertices).all(1)
+    if bad.any():
+        scan.update_faces(~bad[scan.faces].any(1))
+        scan.remove_unreferenced_vertices()
+    scan.vertex_normals  # noqa: B018  (guardadas na malha: a tela não para para calcular)
+    return scan
+
+
+def _with_removed(scan, f):
+    if f is not None:
         f.removed = removal_mask(scan, f.entry, f.matrix)  # triângulos do scanbody antigo (para esconder/retirar)
-    return {"scan": scan, "entries": entries, "warns": warns, "found": found}
+    return f
 
 
-def _load_work(path, root, progress=None):
-    """Tarefa: só lê a arcada e a biblioteca (a arcada abre no 3D para o usuário marcar os scanbodies)."""
-    say = progress or (lambda _m: None)
-    say("loading.arch")
-    scan = load_mesh(path)
-    say("loading.lib")
-    entries, warns = usable(scan_library(root))
-    return {"scan": scan, "entries": entries, "warns": warns}
+@disposable
+def _work(path, root, progress):
+    """Lê a arcada e a biblioteca e identifica os scanbodies."""
+    progress("loading.arch")
+    scan = _open_scan(path)
+    progress("loading.lib")
+    entries, _warns = usable(scan_library(root))
+    found = identify(scan, entries, progress) if entries else []
+    return {"scan": scan, "entries": entries, "found": [_with_removed(scan, f) for f in found]}
 
 
-def _save_work(scan, swaps, path, progress=None):
-    """Tarefa: monta a arcada com as trocas, grava e confere o arquivo gravado."""
-    out = apply_swaps(scan, swaps)
-    out.export(path)
-    return {"path": path, "check": verify_export(scan, swaps, path)}
+def _save_work(scan, swaps, path, progress):
+    """Monta a arcada com as trocas, grava e confere o arquivo gravado."""
+    return {"path": path, "check": export_result(scan, swaps, path)}
 
 
-def _detect_work(scan, entries, points, progress=None):
-    """Tarefa: identifica os scanbodies nos pontos marcados (points=None: procura na arcada toda)."""
-    say = progress or (lambda _m: None)
-    found = identify(scan, entries, say, points=points) if entries else []
-    for f in found:
-        f.removed = removal_mask(scan, f.entry, f.matrix)
-    return {"scan": scan, "entries": entries, "warns": [], "found": found}
+@disposable
+def _search_work(find, scan, entries, where, known, index, progress):
+    """Procura um scanbody em volta do ponto clicado ou na área pintada (`find`)."""
+    return _with_removed(scan, find(scan, entries, where, None, known, index))
 
 
-def _add_work(scan, entries, point, up, known, index, progress=None):
-    """Tarefa: procura um scanbody em volta do ponto clicado."""
-    f = find_at(scan, entries, point, up, known, index)
-    if f is not None:
-        f.removed = removal_mask(scan, f.entry, f.matrix)
-    return {"found": f}
+@disposable
+def _refit_work(scan, founds, entry, entries, progress):
+    """O mesmo modelo em um ou vários scanbodies (cada um continua no seu lugar)."""
+    pairs = []
+    for f in founds:
+        try:
+            nf = _with_removed(scan, refit(scan, f, entry, entries))
+            nf.confirmed = True  # o modelo foi escolhido pelo usuário: não há mais o que conferir
+        except ValueError:
+            nf = None
+        pairs.append((f, nf))
+    return pairs
 
-
-def _area_work(scan, entries, painted, up, known, index, progress=None):
-    """Tarefa: procura um scanbody na área pintada."""
-    f = find_in_area(scan, entries, painted, up, known, index)
-    if f is not None:
-        f.removed = removal_mask(scan, f.entry, f.matrix)
-    return {"found": f}
-
-
-def _refit_work(scan, found, entry, entries, progress=None):
-    """Tarefa: reencaixa só este scanbody com o modelo escolhido."""
-    try:
-        nf = refit(scan, found, entry, entries)
-    except ValueError:
-        return {"found": None}
-    nf.removed = removal_mask(scan, nf.entry, nf.matrix)
-    return {"found": nf}
-
-
-for _fn in (_work, _load_work, _detect_work, _add_work, _area_work, _refit_work):
-    _fn.disposable = True  # não gravam nada: ao fechar o programa podem ser interrompidas (ver widgets.finish_tasks)
 
 _PREVIEWS: dict = {}
 
 
-def preview_pixmap(e: ScanbodyEntry, w: int = 340, h: int = 400) -> QPixmap:
+def preview_pixmap(e: ScanbodyEntry, w: int = 176, h: int = 208) -> QPixmap:
     """Imagem 3D do formato do scanbody (a plataforma embaixo, o topo em cima), guardada para não renderizar de novo."""
-    key = (str(e.path), e.scale)
+    key = (e.key, w, h)
     if key not in _PREVIEWS:
         pl = pv.Plotter(off_screen=True, window_size=(w, h))
         pl.set_background(theme.VIEW_BOTTOM, top=theme.VIEW_TOP)
@@ -183,19 +169,6 @@ QTreeWidget::item:selected {{ background: rgba(42,165,149,0.28); color: {theme.T
 """
 
 
-def _refit_many(scan, founds, entry, entries, progress=None):
-    """Tarefa: o mesmo modelo em vários scanbodies (cada um continua no seu lugar)."""
-    pairs = []
-    for f in founds:
-        try:
-            nf = refit(scan, f, entry, entries)
-            nf.removed = removal_mask(scan, nf.entry, nf.matrix)
-        except ValueError:
-            nf = None
-        pairs.append((f, nf))
-    return {"pairs": pairs}
-
-
 def _tint(col):
     """Clareia de leve e puxa para a cor de destaque: marca o scanbody selecionado sem esconder o mapa de calor."""
     c = np.asarray(col, float)
@@ -204,47 +177,6 @@ def _tint(col):
         acc = acc / 255.0
         return np.clip(c * 0.62 + acc * 0.38 + 0.06, 0, 1)
     return np.clip(c * 0.62 + acc * 0.38 + 15, 0, 255).astype(c.dtype)
-
-
-class _AutoLabel(QLabel):
-    """Rótulo que some quando está vazio (não ocupa espaço no painel à toa)."""
-
-    def __init__(self, text: str = ""):
-        super().__init__(text)
-        self.setVisible(bool(text))
-
-    def setText(self, text: str) -> None:  # noqa: N802 (nome do Qt)
-        super().setText(text)
-        self.setVisible(bool(text))
-
-
-class TargetPicker(QDialog):
-    """Escolha (várias) dos scanbodies que vão receber o modelo."""
-
-    def __init__(self, items: list[tuple[int, str]], parent=None):
-        super().__init__(parent)
-        self.setWindowTitle(t("copy.title"))
-        self.resize(420, 380)
-        lay = QVBoxLayout(self)
-        lb = QLabel(t("copy.title")); lb.setObjectName("h2"); lay.addWidget(lb)
-        self.lst = QListWidget(); self.lst.setStyleSheet(TREE_QSS.replace("QTreeWidget", "QListWidget"))
-        for idx, text in items:
-            it = QListWidgetItem(text); it.setData(Qt.UserRole, idx)
-            it.setFlags(it.flags() | Qt.ItemIsUserCheckable); it.setCheckState(Qt.Unchecked)
-            self.lst.addItem(it)
-        self.lst.itemClicked.connect(lambda it: it.setCheckState(Qt.Unchecked if it.checkState() == Qt.Checked else Qt.Checked))
-        lay.addWidget(self.lst, 1)
-        allb = QCheckBox(t("copy.all")); allb.toggled.connect(
-            lambda on: [self.lst.item(i).setCheckState(Qt.Checked if on else Qt.Unchecked) for i in range(self.lst.count())])
-        lay.addWidget(allb)
-        bb = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
-        bb.button(QDialogButtonBox.Ok).setText(t("btn.apply"))
-        bb.accepted.connect(self.accept); bb.rejected.connect(self.reject)
-        lay.addWidget(bb)
-
-    def chosen(self) -> list[int]:
-        return [self.lst.item(i).data(Qt.UserRole) for i in range(self.lst.count())
-                if self.lst.item(i).checkState() == Qt.Checked]
 
 
 class ModelPicker(QDialog):
@@ -265,6 +197,8 @@ class ModelPicker(QDialog):
         note_lb = QLabel(t("model.note") if note is None else note); note_lb.setObjectName("muted"); note_lb.setWordWrap(True)
         left.addWidget(note_lb)
         bb = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
+        bb.button(QDialogButtonBox.Ok).setText(t("btn.apply")); bb.button(QDialogButtonBox.Ok).setObjectName("accent")
+        bb.button(QDialogButtonBox.Cancel).setText(t("btn.cancel"))
         bb.accepted.connect(self.accept); bb.rejected.connect(self.reject)
         left.addWidget(bb)
         root.addLayout(left, 3)
@@ -290,14 +224,20 @@ class ModelPicker(QDialog):
             brands.setdefault(e.manufacturer.replace("Dental Group", "").strip() or t("model.other"), {}) \
                   .setdefault(family_name(e), []).append(e)
         cur_item = None
-        if recommended:
-            ri = QTreeWidgetItem([f"★  {t('swap.rec').strip('— ')}   ·   {len(recommended)}"])
+        if recommended:  # a mesma peça em várias pastas aparece uma vez
+            once: dict = {}
+            for e in recommended:
+                k = (pretty(e), round(e.height, 2), round(e.radius, 2), round(e.platform_z, 2))
+                if k not in once or (current is not None and e.key == current.key):
+                    once[k] = e
+            recommended = list(once.values())
+            ri = QTreeWidgetItem([f"★  {t('swap.rec')}   ·   {len(recommended)}"])
             ri.setData(0, Qt.UserRole, None)
             fr = ri.font(0); fr.setBold(True); fr.setPointSizeF(11.0); ri.setFont(0, fr)
             ri.setForeground(0, QColor(theme.OK)); ri.setFlags(ri.flags() & ~Qt.ItemIsSelectable)
             self.tree.addTopLevelItem(ri)
             for e in recommended:
-                li = QTreeWidgetItem([pretty(e)])
+                li = QTreeWidgetItem([f"{pretty(e)}   ·   {_n(e.height, 1)} mm"])
                 li.setData(0, Qt.UserRole, e.key)
                 li.setData(0, Qt.UserRole + 1, f"{pretty(e)} {family_name(e)}".lower())
                 li.setForeground(0, QColor("#cdced1"))
@@ -331,6 +271,7 @@ class ModelPicker(QDialog):
                     self._entries[e.key] = e
                     if current is not None and str(e.path) == str(current.path) and cur_item is None:
                         cur_item = li
+        self.btn_use = bb.button(QDialogButtonBox.Ok); self.btn_use.setEnabled(False)
         self.tree.currentItemChanged.connect(self._changed)
         self.tree.itemClicked.connect(lambda it, _c: it.setExpanded(not it.isExpanded()) if it.childCount() else None)
         self.tree.itemDoubleClicked.connect(lambda it, _c: self.accept() if it.data(0, Qt.UserRole) else None)
@@ -344,6 +285,7 @@ class ModelPicker(QDialog):
     def _changed(self, item, _prev):
         key = item.data(0, Qt.UserRole) if item is not None else None
         e = self._entries.get(key)
+        self.btn_use.setEnabled(e is not None)
         if e is None:
             return
         try:
@@ -378,10 +320,14 @@ class ModelPicker(QDialog):
         return it.data(0, Qt.UserRole) if it is not None else None
 
 
+def unsure(f: Found) -> bool:
+    return f.uncertain and not getattr(f, "confirmed", False)
+
+
 def _quality(f: Found) -> tuple[str, str]:
     st = f.stats()
-    if getattr(f, "uncertain", False):
-        return t("q.unsure"), theme.WARN
+    if unsure(f):
+        return t("q.length" if f.depth_ambiguous else "q.unsure"), theme.WARN
     if st["dentro_100"] >= 0.9 and st["rms"] < 0.08:
         return t("q.excellent"), theme.OK
     if st["dentro_100"] >= 0.75:
@@ -389,186 +335,51 @@ def _quality(f: Found) -> tuple[str, str]:
     return t("q.partial"), theme.WARN
 
 
-class _Mark(QWidget):
-    """Marcação 2D por cima do 3D: bolinha verde e "Scanbody N". Fica presa ao ponto da arcada ao girar."""
-    clicked = Signal(object)
-
-    def __init__(self, parent, point, n: int):
-        super().__init__(parent)
-        self.point = np.asarray(point, float)
-        self.setCursor(Qt.PointingHandCursor)
-        self.setAttribute(Qt.WA_TranslucentBackground)
-        self.selected = False
-        self.set_number(n)
-
-    def set_number(self, n: int):
-        from PySide6.QtGui import QFontMetrics
-        self.n = n
-        self.text = t("sb.n", n=n)
-        # a mesma fonte mede e desenha (a folha de estilo do tema não entra no QPainter)
-        self._font = QFont(QApplication.font()); self._font.setPixelSize(12); self._font.setBold(True)
-        fm = QFontMetrics(self._font)
-        self._tw = fm.horizontalAdvance(self.text)
-        self._th = max(20, fm.height() + 6)
-        self.setFixedSize(28 + self._tw + 14, self._th + 6)
-        self.update()
-
-    def anchor(self):  # onde fica o centro da bolinha, dentro do widget
-        return 11, self.height() // 2
-
-    def paintEvent(self, _e):
-        from PySide6.QtGui import QPainter, QPen
-        p = QPainter(self); p.setRenderHint(QPainter.Antialiasing); p.setRenderHint(QPainter.TextAntialiasing)
-        h = self.height(); cy = h // 2
-        # etiqueta
-        p.setPen(Qt.NoPen); p.setBrush(QColor(20, 24, 26, 215))
-        p.drawRoundedRect(14, 3, self.width() - 15, h - 6, (h - 6) / 2, (h - 6) / 2)
-        p.setFont(self._font); p.setPen(QColor("white"))
-        p.drawText(28, 3, self._tw + 4, h - 6, Qt.AlignVCenter | Qt.AlignLeft, self.text)
-        # bolinha
-        p.setPen(QPen(QColor("white"), 2)); p.setBrush(QColor("#ef4444" if self.selected else "#22c55e"))
-        p.drawEllipse(3, cy - 8, 16, 16)
-        p.end()
-
-    # o clique na bolinha fica nela: não pode chegar ao 3D (o 3D receberia o "apertar" sem o "soltar" e
-    # continuaria girando com o mouse solto)
-    def mousePressEvent(self, e):
-        e.accept()
-
-    def mouseMoveEvent(self, e):
-        e.accept()
-
-    def mouseDoubleClickEvent(self, e):
-        e.accept()
-
-    def mouseReleaseEvent(self, e):
-        e.accept()
-        if e.button() == Qt.LeftButton:
-            self.clicked.emit(self)
+def lengths(f: Found) -> list[ScanbodyEntry]:
+    """Um modelo por comprimento, entre os que são iguais na parte à vista. O comprimento muda a profundidade do
+    implante e o escaneamento não o mostra: quem sabe qual foi usado é o usuário."""
+    if not f.depth_ambiguous:
+        return []
+    out = [f.entry]
+    for e in sorted(f.equivalents, key=lambda e: (e.height, e.manufacturer.lower(), e.name.lower())):
+        if all(abs(e.height - o.height) > 0.1 for o in out):
+            out.append(e)
+    return sorted(out, key=lambda e: e.height)
 
 
-class _MarkLayer:
-    """As marcações da etapa "clique em cima de cada scanbody": bolinhas 2D presas aos pontos da arcada,
-    a lixeira vermelha em cima da bolinha clicada e o botão Detectar no canto inferior direito."""
+class _Card(QPushButton):
+    """Cartão clicável: imagem, título e uma linha de detalhe."""
 
-    def __init__(self, view: "ScanbodyView"):
-        self.view = view
-        self.host = view.plotter.interactor
-        self.marks: list[_Mark] = []
-        self.active: _Mark | None = None
-        self.on = False
-        h = self.host
-        self.trash = QPushButton(h); self.trash.setIcon(icon("trash", "white")); self.trash.setIconSize(QSize(18, 18))
-        self.trash.setFixedSize(36, 36); self.trash.setCursor(Qt.PointingHandCursor)
-        self.trash.setToolTip(t("mark.delete"))
-        self.trash.setStyleSheet("QPushButton { background: #dc2626; border: 2px solid white; border-radius: 18px; }"
-                                 "QPushButton:hover { background: #ef4444; }")
-        self.trash.clicked.connect(self.delete_active); self.trash.hide()
-        self.hint = QLabel(t("mark.hint"), h); self.hint.setWordWrap(True); self.hint.setAlignment(Qt.AlignCenter)
-        self.hint.setStyleSheet("background: rgba(20,24,26,0.82); color: white; border-radius: 10px; padding: 8px 16px;"
-                                "font-size: 10pt;")
-        self.hint.setAttribute(Qt.WA_TransparentForMouseEvents)  # cliques passam para o 3D
-        self.hint.hide()
-        self.btn_auto = QPushButton(t("btn.detect.auto"), h); self.btn_auto.setCursor(Qt.PointingHandCursor)
-        self.btn_auto.setMinimumHeight(40)
-        self.btn_auto.setStyleSheet("QPushButton { background: rgba(20,24,26,0.82); color: #e5e7eb; border: 1px solid "
-                                    "rgba(255,255,255,0.15); border-radius: 10px; padding: 0 16px; }"
-                                    "QPushButton:hover { background: rgba(40,46,50,0.9); }")
-        self.btn_auto.clicked.connect(lambda: view.detect(auto=True)); self.btn_auto.hide()
-        self.btn = QPushButton("  " + t("btn.detect"), h); self.btn.setIcon(icon("target", "white"))
-        self.btn.setCursor(Qt.PointingHandCursor); self.btn.setMinimumHeight(46)
-        self.btn.setStyleSheet("QPushButton { background: qlineargradient(x1:0,y1:0,x2:0,y2:1, stop:0 #22c55e, stop:1 #16a34a);"
-                               " color: white; font-weight: 700; font-size: 11pt; border: none; border-radius: 12px;"
-                               " padding: 0 26px; }"
-                               "QPushButton:hover { background: #22c55e; }"
-                               "QPushButton:disabled { background: rgba(255,255,255,0.10); color: rgba(255,255,255,0.4); }")
-        self.btn.clicked.connect(lambda: view.detect(auto=False)); self.btn.hide()
-        view.plotter.renderer.AddObserver("EndEvent", lambda *_: self.place())
-        h.installEventFilter(view)  # mudou de tamanho: reposiciona
+    def __init__(self, height: int, pic: int):
+        super().__init__()
+        self.setObjectName("sbcard"); self.setFixedHeight(height); self.setCursor(Qt.PointingHandCursor)
+        self.setStyleSheet(
+            "QPushButton#sbcard { background: rgba(255,255,255,0.045); border: 1px solid rgba(255,255,255,0.09);"
+            " border-radius: 12px; } QPushButton#sbcard:hover { background: rgba(255,255,255,0.09); }")
+        lay = QHBoxLayout(self); lay.setContentsMargins(12, 0, 12, 0); lay.setSpacing(12)
+        self.pic = QLabel(); self.pic.setFixedWidth(pic); self.pic.setAlignment(Qt.AlignCenter)
+        col = QVBoxLayout(); col.setSpacing(1)
+        self.name = QLabel(""); self.name.setStyleSheet("font-weight: 600; background: transparent;")
+        self.name.setWordWrap(height > 70)
+        self.sub = QLabel(""); self.sub.setObjectName("muted"); self.sub.setStyleSheet("font-size: 8.5pt;")
+        col.addStretch(); col.addWidget(self.name); col.addWidget(self.sub); col.addStretch()
+        lay.addWidget(self.pic); lay.addLayout(col, 1)
+        self._room = 320 - 28 - 24 - 12 - pic - 6
+        for w in (self.pic, self.name, self.sub):
+            w.setAttribute(Qt.WA_TransparentForMouseEvents)
 
-    # ---- estado
-    def start(self):
-        self.clear(); self.on = True
-        for w in (self.hint, self.btn, self.btn_auto):
-            w.show(); w.raise_()
-        self._buttons(); self.place()
+    def show_text(self, name: str, sub: str, tip: str = ""):
+        fm = self.name.fontMetrics()
+        self.name.setText(name if self.name.wordWrap() else fm.elidedText(name, Qt.ElideMiddle, self._room))
+        self.sub.setText(self.sub.fontMetrics().elidedText(sub, Qt.ElideMiddle, self._room))
+        self.setToolTip(tip or name)
 
-    def stop(self):
-        self.clear(); self.on = False
-        for w in (self.hint, self.btn, self.btn_auto, self.trash):
-            w.hide()
 
-    def clear(self):
-        for m in self.marks:
-            m.hide(); m.deleteLater()
-        self.marks = []; self.active = None; self.trash.hide()
-        self._buttons()
+class _List(QListWidget):
+    """Lista que pede a altura de todas as linhas (e aceita menos: aí rola)."""
 
-    def points(self):
-        return [m.point for m in self.marks]
-
-    def add(self, point):
-        if self.active is not None:  # com a lixeira aberta, o clique fora só a fecha
-            self.deselect(); return
-        m = _Mark(self.host, point, len(self.marks) + 1)
-        m.clicked.connect(self.select)
-        self.marks.append(m); m.show()
-        self.trash.raise_()
-        self._buttons(); self.place()
-
-    def select(self, m):
-        if self.active is m:
-            self.deselect(); return
-        if self.active is not None:
-            self.active.selected = False; self.active.update()
-        self.active = m; m.selected = True; m.update()
-        self.trash.show(); self.trash.raise_(); self.place()
-
-    def deselect(self):
-        if self.active is not None:
-            self.active.selected = False; self.active.update()
-        self.active = None; self.trash.hide()
-
-    def delete_active(self):
-        m = self.active
-        if m is None:
-            return
-        self.active = None; self.trash.hide()
-        self.marks.remove(m); m.hide(); m.deleteLater()
-        for i, k in enumerate(self.marks):
-            k.set_number(i + 1)
-        self._buttons(); self.place()
-
-    def _buttons(self):
-        self.btn.setEnabled(bool(self.marks))
-        self.btn.setText("  " + (t("btn.detect.n", n=len(self.marks)) if self.marks else t("btn.detect")))
-        self.btn.adjustSize(); self.btn_auto.adjustSize()
-
-    # ---- posição na tela
-    def _screen(self, p):
-        ren = self.view.plotter.renderer
-        ren.SetWorldPoint(float(p[0]), float(p[1]), float(p[2]), 1.0); ren.WorldToDisplay()
-        x, y, z = ren.GetDisplayPoint()
-        rw = self.view.plotter.render_window.GetSize()
-        sx = rw[0] / max(1, self.host.width()); sy = rw[1] / max(1, self.host.height())
-        return x / sx, self.host.height() - y / sy, z
-
-    def place(self):
-        if not self.on:
-            return
-        W, H = self.host.width(), self.host.height()
-        for m in self.marks:
-            x, y, z = self._screen(m.point)
-            ax, ay = m.anchor()
-            m.move(int(round(x - ax)), int(round(y - ay)))
-            m.setVisible(0.0 <= z <= 1.0 and -40 < x < W + 40 and -40 < y < H + 40)
-        if self.active is not None:
-            x, y, _ = self._screen(self.active.point)
-            self.trash.move(int(round(x - 18)), int(round(y - 13 - 8 - 36)))
-        self.hint.setMaximumWidth(max(200, W - 40)); self.hint.adjustSize()
-        self.hint.move((W - self.hint.width()) // 2, 14)
-        self.btn.move(W - self.btn.width() - 18, H - self.btn.height() - 18)
-        self.btn_auto.move(self.btn.x() - self.btn_auto.width() - 10, H - self.btn_auto.height() - 21)
+    def sizeHint(self):
+        return QSize(260, self.maximumHeight())
 
 
 class ScanbodyView(QWidget):
@@ -582,198 +393,231 @@ class ScanbodyView(QWidget):
         self.setAcceptDrops(True)
         self.settings = QSettings("Scope", "Scope")
         self.root = Path(self.settings.value("scanbody/root", "") or default_root())
-        self.scan = None
+        self.scan = self.gum = None
         self.scan_path = ""
-        self.gum = None
-        if hasattr(self, "ck_gum"):
-            self.ck_gum.hide()
         self.entries: list[ScanbodyEntry] = []
         self.found: list[Found] = []
         self.swaps: dict[int, Swap] = {}
         self.current = -1
+        self.new_entry: ScanbodyEntry | None = None  # o modelo que entra no lugar
+        self._parts: dict[int, pv.PolyData] = {}  # a peça de cada scanbody na tela
+        self._compat: dict[int, set] = {}  # Found → modelos que servem no mesmo implante
+        self._adding = self._busy = self._dirty = self._before = False
+        self._low = False
+        self._painted = self._press_xy = self._drop_key = None
         self._task = self._thread = None
-        self._busy = False
 
-        lay = QVBoxLayout(self); lay.setContentsMargins(16, 10, 16, 12); lay.setSpacing(8)
-        head = QHBoxLayout()
-        b = round_button("back"); b.setToolTip(t("nav.home")); b.clicked.connect(self.back)
-        head.addWidget(b)
-        col = QVBoxLayout(); col.setSpacing(0)
-        ttl = QLabel(t("swap.title")); ttl.setObjectName("h2")
-        sub = QLabel(t("swap.sub"))
-        sub.setObjectName("muted")
-        col.addWidget(ttl); col.addWidget(sub)
-        head.addSpacing(10); head.addLayout(col, 1)
-        self.btn_new = QPushButton("  " + t("btn.new")); self.btn_new.setIcon(icon("plus", theme.TEXT))
-        self.btn_new.setMinimumHeight(38); self.btn_new.setCursor(Qt.PointingHandCursor)
-        self.btn_new.clicked.connect(self.new_swap)
-        head.addWidget(self.btn_new)
-        lay.addLayout(head)
-
-        body = QHBoxLayout(); body.setSpacing(12)
+        body = QHBoxLayout(self); body.setContentsMargins(12, 12, 12, 12); body.setSpacing(12)
         self.stack = QStackedWidget()
-        # 0: arrastar
         self.drop = DropZone(title=t("drop.title"), subtitle=t("drop.sub"))
         self.drop.filesDropped.connect(self.open_files)
         self.drop.clicked.connect(self.browse)
         self.stack.addWidget(self.drop)
-        # 1: carregando, no centro da área de trabalho
-        load = QWidget(); ll = QVBoxLayout(load); ll.setAlignment(Qt.AlignCenter); ll.setSpacing(14)
-        self.lb_load = QLabel(t("loading.title")); self.lb_load.setObjectName("h2"); self.lb_load.setAlignment(Qt.AlignCenter)
-        self.lb_load_sub = QLabel(""); self.lb_load_sub.setObjectName("muted"); self.lb_load_sub.setAlignment(Qt.AlignCenter)
+        self.stack.addWidget(self._loading_page())
+        self.stack.addWidget(self._view_page())
+        body.addWidget(self._panel())
+        body.addWidget(self.stack, 1)
+        self._refresh_lib_label()
+        self._update()
+
+    # ---------- montagem da tela ----------
+    def _loading_page(self) -> QWidget:
+        page = QWidget(); ll = QVBoxLayout(page); ll.setAlignment(Qt.AlignCenter); ll.setSpacing(14)
         self.bar = LoadingRing()
-        ll.addWidget(self.bar, 0, Qt.AlignCenter); ll.addSpacing(10)
-        ll.addWidget(self.lb_load); ll.addWidget(self.lb_load_sub)
-        self.stack.addWidget(load)
-        # 2: visualizador
-        view = QWidget(); vl = QVBoxLayout(view); vl.setContentsMargins(0, 0, 0, 0); vl.setSpacing(6)
-        self.plotter = QtInteractor(view)
+        self.lb_load = QLabel(""); self.lb_load.setObjectName("h2"); self.lb_load.setAlignment(Qt.AlignCenter)
+        self.lb_load_sub = QLabel(""); self.lb_load_sub.setObjectName("muted"); self.lb_load_sub.setAlignment(Qt.AlignCenter)
+        ll.addWidget(self.bar, 0, Qt.AlignCenter); ll.addSpacing(10); ll.addWidget(self.lb_load); ll.addWidget(self.lb_load_sub)
+        return page
+
+    def _tool(self, text, ic, tip="", check=False) -> QPushButton:
+        b = QPushButton("  " + text); b.setIcon(icon(ic, theme.TEXT)); b.setMinimumHeight(34)
+        b.setCursor(Qt.PointingHandCursor); b.setCheckable(check)
+        if tip:
+            b.setToolTip(tip)
+        return b
+
+    def _link(self, text, ic, tip="") -> QPushButton:
+        """Botão discreto, sem moldura."""
+        b = self._tool(text, ic, tip); b.setIcon(icon(ic, theme.MUTED)); b.setMinimumHeight(28)
+        b.setStyleSheet(f"QPushButton {{ background: transparent; border: none; color: {theme.MUTED}; padding: 4px 6px; }}"
+                        f" QPushButton:hover {{ color: {theme.TEXT}; }}"
+                        f" QPushButton:checked {{ color: {theme.ACCENT_HOVER}; }}"
+                        f" QPushButton:disabled {{ color: {theme.SUBTLE}; }}")
+        return b
+
+    def _view_page(self) -> QWidget:
+        page = QWidget(); vl = QVBoxLayout(page); vl.setContentsMargins(0, 0, 0, 0); vl.setSpacing(8)
+        bar = QHBoxLayout(); bar.setSpacing(6)
+        self.btn_top = self._tool(t("view.occlusal"), "eye"); self.btn_top.clicked.connect(self._look_top)
+        self.btn_close = self._tool(t("view.close"), "target", t("view.close.tip")); self.btn_close.clicked.connect(self._look_close)
+        bar.addWidget(self.btn_top); bar.addWidget(self.btn_close); bar.addStretch(1)
+        self.btn_before = self._tool(t("view.before"), "undo", t("view.before.tip"))
+        self.btn_before.pressed.connect(lambda: self._hold(True)); self.btn_before.released.connect(lambda: self._hold(False))
+        self.btn_gum = self._tool(t("view.gum"), "layers", t("btn.gum"), check=True); self.btn_gum.clicked.connect(self._gum_clicked)
+        self.btn_ghost = self._tool(t("view.ghost"), "cube", t("ck.ghost"), check=True)
+        self.btn_ghost.toggled.connect(lambda _c: self._visibility())
+        self.btn_heat = self._tool(t("view.heat"), "palette", t("ck.heat"), check=True); self.btn_heat.setChecked(True)
+        self.btn_heat.toggled.connect(lambda _c: (self._bodies(), self._update()))
+        for b in (self.btn_before, self.btn_gum, self.btn_ghost, self.btn_heat):
+            bar.addWidget(b)
+        vl.addLayout(bar)
+        self.plotter = QtInteractor(page)
         self.plotter.set_background(theme.VIEW_BOTTOM, top=theme.VIEW_TOP)
         self.plotter.enable_anti_aliasing("fxaa")
+        self.plotter.interactor.installEventFilter(self)
         vl.addWidget(self.plotter.interactor, 1)
         # clique = selecionar, só se o mouse não andou (arrastar para girar não seleciona nem trava)
-        self._press_xy = None
         iren = self.plotter.iren
         iren.add_observer("LeftButtonPressEvent", self._on_press)
         iren.add_observer("LeftButtonReleaseEvent", self._on_release)
-        self.marking = _MarkLayer(self)
         self.area = AreaPaint(self)  # barra do modo adicionar: clicar no scanbody ou pintar a área
-        bar = QHBoxLayout()
-        self.status = QLabel(""); self.status.setObjectName("muted")
-        bar.addWidget(self.status, 1)
         self.legend = QWidget(); lg = QHBoxLayout(self.legend); lg.setContentsMargins(0, 0, 0, 0); lg.setSpacing(6)
-        a = QLabel(t("legend.fits")); b2 = QLabel(t("legend.far", v=_n(HEAT_MAX)))
-        for w in (a, b2):
-            w.setStyleSheet("font-size: 8pt; color: #cdced1;")
-        self.lg_bar = QLabel(); self.lg_bar.setFixedSize(150, 8)
-        self.lg_bar.setStyleSheet(f"background: {fit_gradient_css(HEAT_MAX)}; border-radius: 4px;")
-        lg.addWidget(a); lg.addWidget(self.lg_bar); lg.addWidget(b2)
-        bar.addWidget(self.legend)
-        vl.addLayout(bar)
-        self.stack.addWidget(view)
-        body.addWidget(self.stack, 1)
+        lg.addStretch(1)
+        ramp = QLabel(); ramp.setFixedSize(150, 8)
+        ramp.setStyleSheet(f"background: {fit_gradient_css(HEAT_MAX)}; border-radius: 4px;")
+        for w in (QLabel(t("legend.fits")), ramp, QLabel(t("legend.far", v=_n(HEAT_MAX)))):
+            if w is not ramp:
+                w.setStyleSheet("font-size: 8pt; color: #cdced1;")
+            lg.addWidget(w)
+        vl.addWidget(self.legend)
+        return page
 
-        # painel simples
-        pf = QFrame(); pf.setObjectName("panel"); pf.setFixedWidth(330); self.panel = pf
-        pl = QVBoxLayout(pf); pl.setContentsMargins(16, 12, 16, 12); pl.setSpacing(5)
-        pl.addWidget(section_title(t("panel.found")))
-        # sem altura fixa: a lista ocupa o que sobrar no painel (e no máximo o que os itens precisam)
-        self.lst = QListWidget(); self.lst.setMinimumHeight(38); self.lst.currentRowChanged.connect(self.select)
-        self.lst.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Expanding)
-        self.lst.setVerticalScrollBarPolicy(Qt.ScrollBarAsNeeded)
-        self.lst.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)  # nome comprido termina em "…"
-        self.lst.setTextElideMode(Qt.ElideRight)
-        self.lst.setSelectionMode(QListWidget.ExtendedSelection)
-        self.lst.itemSelectionChanged.connect(self._update_buttons)
-        self.lst.itemSelectionChanged.connect(lambda: self._recolor() if not self._busy else None)
-        self.lst.setIconSize(QSize(12, 12))
+    def _panel(self) -> QFrame:
+        pf = QFrame(); pf.setObjectName("panel"); pf.setFixedWidth(320); self.panel = pf
+        pl = QVBoxLayout(pf); pl.setContentsMargins(14, 12, 14, 14); pl.setSpacing(8)
+        head = QHBoxLayout(); head.setSpacing(10)
+        b = round_button("back", white=False, size=36); b.setToolTip(t("nav.home")); b.clicked.connect(self.back)
+        ttl = QLabel(t("swap.title")); ttl.setObjectName("h2")
+        self.btn_new = QPushButton(); self.btn_new.setIcon(icon("plus", theme.TEXT)); self.btn_new.setFixedSize(34, 34)
+        self.btn_new.setToolTip(t("btn.new")); self.btn_new.setCursor(Qt.PointingHandCursor)
+        self.btn_new.setStyleSheet("padding: 0;"); self.btn_new.clicked.connect(self.new_swap)
+        head.addWidget(b); head.addWidget(ttl, 1); head.addWidget(self.btn_new)
+        pl.addLayout(head); pl.addSpacing(8)
+        self.card = _Card(58, 24); self.card.clicked.connect(self.browse)
+        pl.addWidget(self.card)
+
+        # o que há na arcada
+        self.box_found = QWidget(); fl = QVBoxLayout(self.box_found); fl.setContentsMargins(0, 8, 0, 0); fl.setSpacing(4)
+        self.lst = _List(); self.lst.setSelectionMode(QListWidget.ExtendedSelection)
+        self.lst.setVerticalScrollMode(QListWidget.ScrollPerPixel)
+        self.lst.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff); self.lst.setTextElideMode(Qt.ElideRight)
+        self.lst.setIconSize(QSize(12, 12)); self.lst.setToolTip(t("sel.hint"))
         self.lst.setStyleSheet(f"""
-            QListWidget {{ background: rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.08);
-                           border-radius: 10px; padding: 4px; outline: 0; }}
-            QListWidget::item {{ padding: 7px 8px; border-radius: 8px; margin: 2px 0; color: {theme.TEXT}; }}
-            QListWidget::item:hover {{ background: rgba(255,255,255,0.06); }}
-            QListWidget::item:selected {{ background: rgba(42,165,149,0.28); }}""")
-        pl.addWidget(self.lst, 10)  # a lista tem prioridade na altura que sobra (até mostrar todos)
-        for sig in (self.lst.model().rowsInserted, self.lst.model().rowsRemoved, self.lst.model().modelReset):
-            sig.connect(lambda *_a: self._fit_list())
-        sel_hint = QLabel(t("sel.hint")); sel_hint.setObjectName("muted"); sel_hint.setWordWrap(True)
-        sel_hint.setStyleSheet("font-size: 8pt;")
-        sel_hint.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Minimum)  # nunca espremido por cima da lista
-        self.sel_hint = sel_hint
-        pl.addWidget(sel_hint)
-        row0 = QHBoxLayout()
-        self.btn_add = QPushButton("  " + t("btn.add")); self.btn_add.setCheckable(True); self.btn_add.setMinimumHeight(30)
-        self.btn_add.setIcon(icon("plus")); self.btn_add.clicked.connect(self.toggle_add_mode)
-        self.btn_rm = QPushButton(t("btn.remove.sb")); self.btn_rm.setMinimumHeight(30)
-        self.btn_rm.clicked.connect(self.remove_selected)
-        row0.addWidget(self.btn_add, 1); row0.addWidget(self.btn_rm)
-        pl.addLayout(row0)
-        self.lb_info = _AutoLabel(""); self.lb_info.setWordWrap(True); self.lb_info.setTextFormat(Qt.RichText)
-        pl.addWidget(self.lb_info)
-        self.btn_model = QPushButton(t("btn.model")); self.btn_model.setMinimumHeight(30)
-        self.btn_model.clicked.connect(self.change_model)
-        self.btn_copy = QPushButton(t("btn.copy")); self.btn_copy.setMinimumHeight(30)
-        self.btn_copy.clicked.connect(self.copy_model)
-        pl.addWidget(self.btn_model); pl.addWidget(self.btn_copy)
+            QListWidget {{ background: transparent; border: none; outline: 0; }}
+            QListWidget::item {{ background: rgba(255,255,255,0.035); padding: 7px 10px; border-radius: 9px;
+                                 margin: 2px 0; color: {theme.TEXT}; }}
+            QListWidget::item:hover {{ background: rgba(255,255,255,0.08); }}
+            QListWidget::item:selected {{ background: rgba(42,165,149,0.26); }}""")
+        self.lst.currentRowChanged.connect(self._row_changed)
+        self.lst.itemSelectionChanged.connect(self._selection_changed)
+        self.lst.itemDoubleClicked.connect(lambda _i: self._look_close())
+        fl.addWidget(self.lst, 1)
+        row = QHBoxLayout(); row.setSpacing(0)
+        self.btn_add = self._link(t("btn.add"), "plus"); self.btn_add.setCheckable(True)
+        self.btn_add.clicked.connect(self.toggle_add_mode)
+        self.btn_rm = self._link(t("btn.remove.sb"), "trash"); self.btn_rm.clicked.connect(self.remove_selected)
+        row.addWidget(self.btn_add); row.addStretch(1); row.addWidget(self.btn_rm)
+        fl.addLayout(row)
+        pl.addWidget(self.box_found)
 
-        pl.addSpacing(4)
-        pl.addWidget(section_title(t("panel.swapto")))
-        self.cb_new = QComboBox(); self.cb_new.setMinimumHeight(30)
-        self.cb_new.currentIndexChanged.connect(lambda _i: (self._update_buttons(), self._swap_preview()))
-        pl.addWidget(self.cb_new)
-        self.cb_new.hide()
-        self.btn_pick = QPushButton(""); self.btn_pick.setMinimumHeight(32); self.btn_pick.setCursor(Qt.PointingHandCursor)
-        self.btn_pick.setStyleSheet("text-align: left; padding-left: 12px;")
-        self.btn_pick.clicked.connect(self.pick_swap_model)
-        pl.addWidget(self.btn_pick)
-        self.swap_view = QtInteractor(pf)  # prévia do scanbody escolhido para a troca (gira com o mouse)
-        self.swap_view.set_background(theme.VIEW_BOTTOM, top=theme.VIEW_TOP)
-        self.swap_view.interactor.setMinimumHeight(0); self.swap_view.interactor.setMaximumHeight(160)
-        self.swap_view.interactor.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Expanding)
-        pl.addWidget(self.swap_view.interactor, 1)
-        self.lb_hint = _AutoLabel(""); self.lb_hint.setObjectName("muted"); self.lb_hint.setWordWrap(True)
-        self.lb_hint.setStyleSheet("font-size: 8.5pt;")
-        pl.addWidget(self.lb_hint)
-        row = QHBoxLayout()
-        self.btn_swap = QPushButton("  " + t("btn.swap")); self.btn_swap.setObjectName("accent"); self.btn_swap.setMinimumHeight(36)
-        self.btn_swap.setIcon(icon("compare", "white")); self.btn_swap.clicked.connect(self.do_swap)
-        self.btn_undo = QPushButton(); self.btn_undo.setToolTip(t("btn.undo")); self.btn_undo.setFixedSize(42, 36)
-        self.btn_undo.setIcon(icon("undo")); self.btn_undo.clicked.connect(self.undo_swap)
+        # o scanbody selecionado: dá para confiar?
+        self.lb_info = QLabel(""); self.lb_info.setWordWrap(True); self.lb_info.setTextFormat(Qt.RichText)
+        pl.addWidget(self.lb_info)
+        self.cb_length = QComboBox(); self.cb_length.setMinimumHeight(34); self.cb_length.activated.connect(self._length_chosen)
+        pl.addWidget(self.cb_length)
+        row = QHBoxLayout(); row.setSpacing(0)
+        self.btn_ok = self._link(t("btn.right"), "check", t("btn.right.tip")); self.btn_ok.clicked.connect(self.confirm)
+        self.btn_model = self._link(t("btn.model"), "pencil"); self.btn_model.clicked.connect(self.change_model)
+        row.addWidget(self.btn_ok); row.addWidget(self.btn_model); row.addStretch(1)
+        pl.addLayout(row)
+
+        # o que entra no lugar
+        self.box_new = QWidget(); nl = QVBoxLayout(self.box_new); nl.setContentsMargins(0, 8, 0, 0); nl.setSpacing(6)
+        cap = QLabel(t("panel.swapto")); cap.setStyleSheet("font-weight: 600;"); nl.addWidget(cap)
+        self.card_new = _Card(112, 74); self.card_new.clicked.connect(self.pick_swap_model); nl.addWidget(self.card_new)
+        self.lb_hint = QLabel(""); self.lb_hint.setWordWrap(True); self.lb_hint.setTextFormat(Qt.RichText); nl.addWidget(self.lb_hint)
+        pl.addWidget(self.box_new)
+        self.space = QWidget(); self.space.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Expanding)
+        pl.addWidget(self.space, 1)
+        self.status = QLabel(""); self.status.setWordWrap(True); self.status.setTextFormat(Qt.RichText)
+        pl.addWidget(self.status)
+        row = QHBoxLayout(); row.setSpacing(6)
+        self.btn_swap = QPushButton(); self.btn_swap.clicked.connect(self.do_swap)
+        self.btn_undo = QPushButton(); self.btn_undo.setToolTip(t("btn.undo")); self.btn_undo.setFixedSize(44, 40)
+        self.btn_undo.setIcon(icon("undo", theme.TEXT)); self.btn_undo.setStyleSheet("padding: 0;")
+        self.btn_undo.setCursor(Qt.PointingHandCursor); self.btn_undo.clicked.connect(self.undo_swap)
         row.addWidget(self.btn_swap, 1); row.addWidget(self.btn_undo)
         pl.addLayout(row)
-        self.lb_check = _AutoLabel(""); self.lb_check.setWordWrap(True); self.lb_check.setTextFormat(Qt.RichText)
-        pl.addWidget(self.lb_check)
-
-        pl.addStretch(0)
-        self.ck_ghost = QCheckBox(t("ck.ghost")); self.ck_ghost.setChecked(True)
-        self.ck_ghost.toggled.connect(lambda _c: self.render_scene())
-        self.ck_gum = QCheckBox(t("ck.gum")); self.ck_gum.setChecked(True); self.ck_gum.hide()
-        self.ck_gum.toggled.connect(lambda _c: self.render_scene())
-        self.btn_gum = QPushButton(t("btn.gum")); self.btn_gum.setMinimumHeight(30)
-        self.btn_gum.clicked.connect(self.load_gum)
-        self.gum = None
-        self.ck_heat = QCheckBox(t("ck.heat")); self.ck_heat.setChecked(True)
-        self.ck_heat.toggled.connect(lambda _c: (self.render_scene(), self._update_buttons()))
-        pl.addWidget(self.btn_gum)
-        pl.addWidget(self.ck_gum)
-        pl.addWidget(self.ck_ghost)
-        pl.addWidget(self.ck_heat)
-        self.btn_export = QPushButton("  " + t("btn.save")); self.btn_export.setObjectName("accent")
-        self.btn_export.setMinimumHeight(38); self.btn_export.setIcon(icon("save", "white"))
-        self.btn_export.clicked.connect(self.export)
+        self.btn_export = QPushButton("  " + t("btn.save")); self.btn_export.setIcon(icon("save", "white"))
+        self.btn_export.setObjectName("accent"); self.btn_export.clicked.connect(self.export)
         pl.addWidget(self.btn_export)
-        foot = QHBoxLayout()
-        self.lb_lib = QLabel(); self.lb_lib.setObjectName("muted"); self.lb_lib.setStyleSheet("font-size: 8pt;")
-        lib_btn = QPushButton(t("lib.change")); lib_btn.setFlat(True); lib_btn.setCursor(Qt.PointingHandCursor)
-        lib_btn.setStyleSheet(f"color: {theme.ACCENT_HOVER}; font-size: 8pt; border: none; padding: 0;")
-        lib_btn.clicked.connect(self.choose_root)
-        foot.addWidget(self.lb_lib, 1); foot.addWidget(lib_btn)
-        pl.addLayout(foot)
-        body.addWidget(pf)
-        pf.installEventFilter(self)
-        lay.addLayout(body, 1)
-        self._refresh_lib_label()
-        self.stack.currentChanged.connect(
-            lambda i: self.panel.setVisible(self.scan is not None and i == PAGE_VIEW and not self.marking.on))
-        self._update_buttons()
-
-    def _list_metrics(self) -> tuple[int, int]:
-        """Altura de uma linha da lista (com a margem entre itens) e o que a moldura e o respiro somam."""
-        row = max(20, self.lst.sizeHintForRow(0)) if self.lst.count() else 33
-        frame = self.lst.height() - self.lst.viewport().height() if self.lst.isVisible() else 10
-        return row, max(frame, 10) + 2
+        for b in (self.btn_swap, self.btn_export):
+            b.setMinimumHeight(40); b.setCursor(Qt.PointingHandCursor)
+        self.btn_lib = self._link("", "folder", t("lib.change")); self.btn_lib.clicked.connect(self.choose_root)
+        pl.addWidget(self.btn_lib)
+        return pf
 
     def _fit_list(self):
-        """A lista cresce até caber todos os scanbodies (sem barra de rolagem) e não passa disso."""
-        try:
-            n = self.lst.count()
-        except RuntimeError:  # janela já fechada
-            return
-        row, frame = self._list_metrics()
-        full = max(44, n * row + frame)
-        low = max(44, min(n, 2) * row + frame)  # tela baixa: ao menos 2 à vista (o resto rola)
-        self.lst.setMaximumHeight(full)
-        self.lst.setMinimumHeight(low)
+        """A lista cresce até caber todos os scanbodies e não passa disso."""
+        n = self.lst.count()
+        row = max(20, self.lst.sizeHintForRow(0)) if n else 0
+        self.lst.setMaximumHeight(n * row + 4)
+        self.lst.setMinimumHeight(min(n, 1) * row + 4)
+        self.lst.updateGeometry()
+
+    def _update(self):
+        free, has = not self._busy, 0 <= self.current < len(self.found)
+        f = self.found[self.current] if has else None
+        sel = self._selected()
+        name = Path(self.scan_path).name if self.scan_path else ""
+        self.card.pic.setPixmap(icon("tooth" if name else "plus", theme.ACCENT_HOVER if name else theme.MUTED).pixmap(22, 22))
+        self.card.show_text(t("arch.title"), name or t("arch.add"), name)
+        self.card.setEnabled(free)
+        self.btn_new.setVisible(self.scan is not None); self.btn_new.setEnabled(free)
+        shown = self.scan is not None and not self._adding
+        self.box_found.setVisible(self.scan is not None and (free or bool(self.found)))
+        self.lst.setVisible(bool(self.found))
+        self.btn_add.setEnabled(free and bool(self.entries)); self.btn_add.setChecked(self._adding)
+        self.btn_rm.setVisible(has and shown); self.btn_rm.setEnabled(free)
+        self.lb_info.setVisible(shown and bool(self.lb_info.text()))
+        self.cb_length.setVisible(shown and self.cb_length.count() > 1); self.cb_length.setEnabled(free)
+        self.btn_ok.setVisible(shown and has and unsure(f)); self.btn_ok.setEnabled(free)
+        self.btn_model.setVisible(shown and has); self.btn_model.setEnabled(free)
+        self.box_new.setVisible(shown and has); self.box_new.setEnabled(free)
+        todo = [x for x in sel if not self._is_new(x)]
+        self.btn_swap.setVisible(shown and has)
+        self.btn_swap.setEnabled(free and self.new_entry is not None and bool(todo))
+        self.btn_swap.setText("  " + (t("btn.swap.n", n=len(sel)) if len(sel) > 1 else t("btn.swap")))
+        main = bool(todo) or not self.swaps  # um botão em destaque por vez: trocar e, depois, salvar
+        self.btn_swap.setObjectName("accent" if main else "")
+        self.btn_swap.setIcon(icon("compare", "white" if main else theme.TEXT))
+        self.btn_swap.style().unpolish(self.btn_swap); self.btn_swap.style().polish(self.btn_swap)
+        self.btn_undo.setVisible(shown and any(x.index in self.swaps for x in sel)); self.btn_undo.setEnabled(free)
+        self.btn_export.setVisible(shown and bool(self.swaps)); self.btn_export.setEnabled(free)
+        self.status.setVisible(bool(self.status.text()))
+        self.btn_lib.setVisible(self.scan is None); self.btn_lib.setEnabled(free)
+        self.legend.setVisible(self.btn_heat.isChecked() and any(x.index not in self.swaps for x in self.found))
+        self.btn_close.setEnabled(has); self.btn_before.setEnabled(bool(self.found)); self.btn_heat.setEnabled(bool(self.found))
+        self.btn_ghost.setEnabled(bool(self.found)); self.btn_gum.setChecked(self.gum is not None and self.btn_gum.isChecked())
+
+    def _is_new(self, f) -> bool:
+        """Este scanbody já está trocado pelo modelo escolhido."""
+        sw = self.swaps.get(f.index)
+        return sw is not None and self.new_entry is not None and sw.new.key == self.new_entry.key
+
+    def _say(self, text: str, color: str = theme.MUTED):
+        self.status.setText(f"<span style='color:{color}'>{text}</span>".replace("_", "_\u200b") if text else "")
+        self.status.setVisible(bool(text))
+
+    def resizeEvent(self, e):
+        super().resizeEvent(e)
+        low = self.height() < 760  # notebook: o cartão do modelo novo encolhe para tudo caber no painel
+        if low != self._low:
+            self._low = low
+            self.card.setFixedHeight(42 if low else 58)
+            self.card_new.setFixedHeight(66 if low else 112)
+            self.card_new.name.setWordWrap(not low)
+            self._choose(self.new_entry)
 
     # ---------- biblioteca ----------
     def refresh_library(self):
@@ -783,19 +627,16 @@ class ScanbodyView(QWidget):
 
     def _refresh_lib_label(self):
         root = self.root
-
         if not root.is_dir():
-            self.lb_lib.setText(t("lib.missing"))
+            self.btn_lib.setText("  " + t("lib.missing"))
             return
-
-        def count(progress=None):  # lê a biblioteca fora da tela (leva ~1 s com muitas): a janela não trava
-            return len(scan_library(root))
 
         def show(n):
             if self.root == root:
-                self.lb_lib.setText(t("lib.label", name=root.name, n=n))
+                self.btn_lib.setText("  " + t("lib.label", name=root.name, n=n))
 
-        start_task(self, count, on_done=show, on_fail=lambda _tb: None)
+        # lê a biblioteca fora da tela (leva ~1 s com muitas): a janela não trava
+        start_task(self, disposable(lambda progress: len(scan_library(root))), on_done=show, on_fail=lambda _tb: None)
 
     def choose_root(self):
         d = QFileDialog.getExistingDirectory(self, t("dlg.libfolder"), str(self.root))
@@ -803,8 +644,6 @@ class ScanbodyView(QWidget):
             self.root = Path(d)
             self.settings.setValue("scanbody/root", d)
             self._refresh_lib_label()
-            if self.scan_path and not self._busy:
-                self.start(self.scan_path)
 
     # ---------- arquivo ----------
     def dragEnterEvent(self, e):
@@ -814,9 +653,12 @@ class ScanbodyView(QWidget):
     def dropEvent(self, e):
         self.open_files([u.toLocalFile() for u in e.mimeData().urls()])
 
+    def _filter(self) -> str:
+        return f"{t('dlg.meshes')} ({' '.join(f'*{x}' for x in sorted(SUPPORTED_MESH_EXTENSIONS))})"
+
     def browse(self):
-        exts = " ".join(f"*{x}" for x in sorted(SUPPORTED_MESH_EXTENSIONS))
-        path, _ = QFileDialog.getOpenFileName(self, t("dlg.open"), "", f"{t('dlg.meshes')} ({exts})")
+        start = str(Path(self.scan_path).parent) if self.scan_path else ""
+        path, _ = QFileDialog.getOpenFileName(self, t("dlg.open"), start, self._filter())
         if path:
             self.open_files([path])
 
@@ -825,63 +667,47 @@ class ScanbodyView(QWidget):
         if not files:
             QMessageBox.information(self, t("dlg.file"), t("dlg.badfile"))
             return
-        if self._busy:
+        if self._busy or not self._discard():
             return
-        if self.swaps and QMessageBox.question(self, t("dlg.discard.title"),
-                                               t("dlg.discard")) != QMessageBox.Yes:
-            return
-        self.start(files[0])
+        # vários de uma vez: o escaneado com os scanbodies costuma dizer isso no nome
+        self.start(next((f for f in files if "scan" in Path(f).stem.lower() and "body" in Path(f).stem.lower()), files[0]))
 
-    def load_gum(self):
-        """Escaneamento só da gengiva (sem os scanbodies), no mesmo referencial do scanner: para conferir se o
-        implante ficou no lugar. Só aparece na tela; não entra no arquivo salvo."""
-        exts = " ".join(f"*{e}" for e in sorted(SUPPORTED_MESH_EXTENSIONS))
-        path, _ = QFileDialog.getOpenFileName(self, t("btn.gum"), str(Path(self.scan_path).parent) if self.scan_path else "",
-                                              f"3D ({exts})")
-        if not path or self._busy:
-            return
-        self._busy = True
-        self._loading(t("loading.arch"), Path(path).name, busy=True)
-        self._update_buttons()
-
-        def back():
-            self._busy = False
-            self.stack.setCurrentIndex(PAGE_VIEW)
-            self._update_buttons()
-
-        def done(mesh):
-            self.gum = mesh
-            back()
-            self.ck_gum.show(); self.ck_gum.setChecked(True)
-            self.render_scene()
-
-        def fail(tb):
-            back()
-            QMessageBox.warning(self, t("btn.gum"), (str(tb).strip().splitlines() or [""])[-1])
-
-        start_task(self, lambda progress=None: load_mesh(path), on_done=done, on_fail=fail)
+    def _discard(self) -> bool:
+        return not self.unsaved() or QMessageBox.question(
+            self, t("dlg.discard.title"), t("dlg.discard")) == QMessageBox.Yes
 
     def new_swap(self):
-        """Começa outra troca: limpa a arcada atual e volta para a área de arrastar."""
-        if self._busy:
-            return
-        if self.swaps and QMessageBox.question(self, t("dlg.discard.title"), t("dlg.discard")) != QMessageBox.Yes:
-            return
-        self._stop_picking()
-        self.marking.stop()
-        self.scan = None
+        """Limpa a arcada atual e volta para a área de arrastar."""
+        if not self._busy and self._discard():
+            self._reset()
+            self.stack.setCurrentIndex(PAGE_DROP)
+            self._update()
+
+    def _reset(self):
+        self._stop_adding()
+        self.scan = self.gum = self._drop_key = self._painted = None
         self.scan_path = ""
-        self.gum = None
-        self.ck_gum.hide()
-        self.found = []; self.current = -1
-        self.swaps.clear()
-        self.lst.blockSignals(True); self.lst.clear(); self.lst.blockSignals(False)
-        self.cb_new.clear()
-        self.lb_info.setText(""); self.lb_check.setText(""); self.lb_hint.setText(""); self.status.setText("")
+        self.found, self.current, self.new_entry = [], -1, None
+        self.swaps.clear(); self._compat.clear()
+        self._dirty = self._before = False
+        self.btn_gum.setChecked(False)
+        self._fill_list()
+        self.lb_info.setText(""); self.cb_length.clear(); self._say("")
         self.plotter.clear()
-        self.plotter.enable_lightkit()
-        self.stack.setCurrentIndex(PAGE_DROP)
-        self._update_buttons()
+
+    def start(self, path):
+        self._reset()
+        self.scan_path = str(path)
+        self._loading(t("loading.title"), Path(path).name)
+        start_task(self, _work, path, str(self.root), on_done=self._done, on_fail=self._open_fail,
+                   on_progress=self._on_progress)
+
+    def _loading(self, title, sub="", busy: bool = False):
+        self._busy = True
+        self.bar.setRange(0, 0 if busy else 100); self.bar.setValue(0)
+        self.lb_load.setText(title); self.lb_load_sub.setText(sub)
+        self.stack.setCurrentIndex(PAGE_LOADING)
+        self._update()
 
     def _on_progress(self, m: str):
         self.lb_load_sub.setText(progress_text(m))
@@ -892,225 +718,183 @@ class ScanbodyView(QWidget):
         if pct is not None:
             self.bar.setValue(max(self.bar.value(), pct))
 
-    def _loading(self, title, sub="", busy: bool = False):
-        self.bar.setRange(0, 0 if busy else 100)
-        self.bar.setValue(0)
-        self.lb_load.setText(title); self.lb_load_sub.setText(sub)
-        self.stack.setCurrentIndex(PAGE_LOADING)
-        self.repaint()
-
-    def start(self, path):
-        self._busy = True
-        self.scan_path = str(path)
-        self.swaps.clear(); self.found = []; self.current = -1
-        self.lst.clear(); self.lb_info.setText(""); self.lb_check.setText(""); self.cb_new.clear()
-        self.marking.stop()
-        self._marked = None
-        self._loading(t("loading.title"), Path(path).name)
-        self._update_buttons()
-        # detecção automática direto (a etapa de marcar os scanbodies com cliques, `_loaded`, fica guardada)
-        start_task(self, _work, path, str(self.root), on_done=self._done, on_fail=self._fail,
-                   on_progress=self._on_progress)
-
-    def _loaded(self, r):
-        """A arcada abriu: aparece no 3D e o usuário marca os scanbodies (clique em cima de cada um)."""
-        self.bar.setValue(100)
-        self._busy = False
-        self.scan, self.entries = r["scan"], r["entries"]
-        self.found = []; self.current = -1
-        self.lst.blockSignals(True); self.lst.clear(); self.lst.blockSignals(False)
-        self.status.setText("")
-        self.stack.setCurrentIndex(PAGE_VIEW)
-        self.render_scene(reset=True)
-        self.marking.start()
-        self._update_buttons()
-
-    def detect(self, auto: bool = False):
-        """Botão Detectar: identifica nos pontos marcados (ou na arcada toda, em "procurar sozinho")."""
-        if self._busy or self.scan is None:
-            return
-        points = None if auto else self.marking.points()
-        if points is not None and not points:
-            return
-        self._marked = points
-        self.marking.stop()
-        self._busy = True
-        self._loading(t("loading.title"), Path(self.scan_path).name)
-        self._update_buttons()
-        start_task(self, _detect_work, self.scan, self.entries, points, on_done=self._done, on_fail=self._detect_fail,
-                   on_progress=self._on_progress)
-
-    def _detect_fail(self, tb):
-        self._busy = False
-        self.stack.setCurrentIndex(PAGE_VIEW)
-        self.marking.start()
-        for p in getattr(self, "_marked", None) or []:
-            self.marking.add(p)
-        self._update_buttons()
-        QMessageBox.critical(self, t("dlg.error"), tb[-2000:])
-
-    def _fail(self, tb):
+    def _idle(self):
         self._busy = False
         self.stack.setCurrentIndex(PAGE_VIEW if self.scan is not None else PAGE_DROP)
-        self._update_buttons()
-        QMessageBox.critical(self, t("dlg.error"), tb[-2000:])
+
+    def _error(self, title: str, tb: str):
+        last = (str(tb).strip().splitlines() or [""])[-1]
+        box = QMessageBox(QMessageBox.Critical, title, re.sub(r"^[\w.]+(Error|Exception): ", "", last), QMessageBox.Ok, self)
+        box.setDetailedText(str(tb)[-4000:])
+        box.exec()
+
+    def _open_fail(self, tb):
+        self._reset(); self._idle(); self._update()
+        self._error(t("dlg.error"), tb)
+
+    def _fail(self, tb):
+        self._idle(); self._update()
+        self._error(t("dlg.error"), tb)
 
     def _done(self, r):
-        self.bar.setValue(100)
-        self._busy = False
         self.scan, self.entries, self.found = r["scan"], r["entries"], r["found"]
-        self.swaps.clear()
-        self.stack.setCurrentIndex(PAGE_VIEW)
-        self.lst.blockSignals(True); self.lst.clear()
-        for f in self.found:
-            self.lst.addItem(self._make_item(f))
-        self.lst.blockSignals(False)
-        if not self.entries:
-            self.lb_info.setText(f"<span style='color:{theme.WARN}'><b>{t('empty.title')}</b></span><br>"
-                                 f"{t('empty.body')}")
-        elif not self.found:
-            self.lb_info.setText(f"<span style='color:{theme.DANGER}'><b>{t('nofound.title')}</b></span><br>"
-                                 f"{t('nofound.body', n=len(self.entries))}")
-        self.status.setText(t("status.found", n=len(self.found)) if self.found else "")
-        marked = getattr(self, "_marked", None)
-        if marked and len(self.found) < len(marked):
-            self.status.setText(t("mark.missing", n=len(self.found), m=len(marked)))
-        self._marked = None
-        self._update_buttons()
+        self._idle()
+        self._scene(reset=True)
         if self.found:
-            self.lst.setCurrentRow(0)
-        else:
-            self.select(-1)
-        self.render_scene(reset=True)  # arcada nova: a câmera da cena anterior (vazia) não serve
+            self._fill_list(0)
+            self._select_like(self.found[0])
+            return
+        key, color = ("empty", theme.WARN) if not self.entries else ("nofound", theme.DANGER)
+        self.lb_info.setText(self._phrase(t(key + ".title"), color, t(key + ".body", n=len(self.entries))
+                                          if self.entries else t("empty.body")))
+        self._update()
 
-    def _item_text(self, f: Found) -> str:
+    # ---------- lista ----------
+    @staticmethod
+    def _phrase(title: str, color: str, sub: str = "") -> str:
+        return f"<span style='color:{color}; font-size:12pt; font-weight:600'>{title}</span>" \
+            + (f"<br><span style='color:{theme.MUTED}'>{sub}</span>" if sub else "")
+
+    def _dress(self, item: QListWidgetItem, f: Found):
         sw = self.swaps.get(f.index)
-        label = t("sb.n", n=f.index + 1)
-        return f"{label}   ✔\n→ {pretty(sw.new)}" if sw else f"{label}\n{pretty(f.entry)}"
+        item.setText(f"{t('sb.n', n=f.index + 1)}\n" + (f"→ {pretty(sw.new)}" if sw else pretty(f.entry)))
+        item.setToolTip(pretty(f.entry) + (f"\n→ {pretty(sw.new)}" if sw else ""))
+        color = theme.WARN if unsure(f) else theme.ACCENT if sw else _quality(f)[1]
+        pm = QPixmap(24, 24); pm.fill(Qt.transparent); pm.setDevicePixelRatio(2)
+        p = QPainter(pm); p.setRenderHint(QPainter.Antialiasing); p.setPen(Qt.NoPen); p.setBrush(QColor(color))
+        p.drawEllipse(1, 1, 10, 10); p.end()
+        ic = QIcon(pm); ic.addPixmap(pm, QIcon.Selected)
+        item.setIcon(ic)
 
-    def _make_item(self, f: Found) -> QListWidgetItem:
-        it = QListWidgetItem(self._item_text(f))
-        _, color = _quality(f)
-        pm = QPixmap(12, 12); pm.fill(Qt.transparent)
-        from PySide6.QtGui import QPainter
-        p = QPainter(pm); p.setRenderHint(QPainter.Antialiasing); p.setBrush(QColor(theme.ACCENT if f.index in self.swaps else color))
-        p.setPen(Qt.NoPen); p.drawEllipse(1, 1, 10, 10); p.end()
-        it.setIcon(QIcon(pm))
-        return it
+    def _fill_list(self, row: int = -1):
+        self.lst.blockSignals(True)
+        self.lst.clear()
+        for f in self.found:
+            item = QListWidgetItem(); self._dress(item, f); self.lst.addItem(item)
+        self._fit_list()
+        self.lst.setCurrentRow(min(row, len(self.found) - 1))
+        self.lst.blockSignals(False)
+        self.select(self.lst.currentRow())
+
+    def _dress_all(self):
+        for i, f in enumerate(self.found):
+            self._dress(self.lst.item(i), f)
 
     def _selected(self) -> list:
         rows = sorted(self.lst.row(i) for i in self.lst.selectedItems())
-        return [self.found[r] for r in rows if 0 <= r < len(self.found)] or \
+        return [self.found[r] for r in rows if r < len(self.found)] or \
             ([self.found[self.current]] if 0 <= self.current < len(self.found) else [])
 
-    def select(self, row):
+    def _select_like(self, f: Found):
+        """Marca juntos os scanbodies que servem no mesmo implante que `f`: o caso comum é trocar todos de uma vez."""
+        mine = self._fits(f)
+        self.lst.blockSignals(True)
+        for i, o in enumerate(self.found):
+            both = self._fits(o)
+            self.lst.item(i).setSelected(o is f or 2 * len(mine & both) > max(len(mine), len(both)))
+        self.lst.blockSignals(False)
+        self._selection_changed()
+
+    def _fits(self, f: Found) -> set:
+        """Chaves dos modelos que podem entrar no lugar deste (mesma conexão)."""
+        if id(f) not in self._compat:
+            self._compat[id(f)] = {e.key for e in compatible_many(f.equivalents or [f.entry], self.entries)}
+        return self._compat[id(f)]
+
+    def _row_changed(self, row: int):
+        self.select(row)
+
+    def _selection_changed(self):
+        if self._busy:
+            return
+        self._hint()
+        self._colors()
+        self._update()
+
+    def select(self, row: int):
+        """Mostra o scanbody da linha `row`: o que é, se dá para confiar e o que entra no lugar."""
         self.current = row
         f = self.found[row] if 0 <= row < len(self.found) else None
-        self.cb_new.blockSignals(True); self.cb_new.clear()
+        self.cb_length.clear()
         if f is None:
-            self.cb_new.blockSignals(False)
-            self._update_buttons()
+            self.lb_info.setText("")
+            self._update()
             return
         text, color = _quality(f)
         names = list(dict.fromkeys(pretty(e) for e in (f.equivalents or [f.entry])))
-        same = f"<br><span style='color:{theme.MUTED}'>{t('same.shape', names='; '.join(names[1:4]))}</span>" if len(names) > 1 else ""
-        self.lb_info.setText(f"<b>{names[0]}</b><br>"
-                             f"<span style='color:{color}'>● {text}</span><br>"
-                             f"<span style='color:{theme.MUTED}'>{family_name(f.entry)}</span>{same}")
-        seen = {str(x.path) for x in (f.equivalents or [f.entry])}
-        rec = []
-        for e in compatible_many(f.equivalents or [f.entry], self.entries):
-            if str(e.path) not in seen:
-                seen.add(str(e.path)); rec.append(e)
-        rest = []
-        for e in sorted(self.entries, key=lambda e: (e.manufacturer.lower(), e.name.lower())):
-            if str(e.path) not in seen:
-                seen.add(str(e.path)); rest.append(e)
+        others = [n for n in names if n != pretty(f.entry)]
+        sub = f"{pretty(f.entry)} · {family_name(f.entry)}"
+        self.lb_info.setText(self._phrase(text, color, sub))
+        self.lb_info.setToolTip(t("same.shape", names="; ".join(others[:12])) if others else "")
+        if not getattr(f, "confirmed", False):
+            for e in lengths(f):
+                self.cb_length.addItem(f"{t('tip.height', h=_n(e.height, 1))} · {pretty(e)}", e.key)
+            self.cb_length.setCurrentIndex(self.cb_length.findData(f.entry.key))
+        sw = self.swaps.get(f.index)
+        self._choose(sw.new if sw else self._suggest(f))
+        self._bodies()
 
-        def header(text):
-            self.cb_new.addItem(text, None)
-            self.cb_new.model().item(self.cb_new.count() - 1).setEnabled(False)
+    def _suggest(self, f: Found) -> ScanbodyEntry | None:
+        """O que entra no lugar: o que já estava escolhido, se serve; senão o último usado que serve. Sem nenhum, quem
+        escolhe é o usuário: o programa não sugere uma marca por conta própria."""
+        fits = self._fits(f)
+        if self.new_entry is not None and self.new_entry.key in fits:
+            return self.new_entry
+        by_key = {e.key: e for e in self.entries if e.key in fits}
+        recent = self.settings.value("scanbody/recent", []) or []
+        for k in [recent] if isinstance(recent, str) else recent:
+            if k in by_key:
+                return by_key[k]
+        return None
 
-        def add(e):
-            self.cb_new.addItem(pretty(e), e.key)
-            self.cb_new.setItemData(self.cb_new.count() - 1, family_name(e) + "\n" + t("tip.height", h=_n(e.height, 1)), Qt.ToolTipRole)
-        if rec:
-            header(t("swap.rec")); [add(e) for e in rec]
-        if rest:
-            header(t("swap.others")); [add(e) for e in rest]
-        first = next((i for i in range(self.cb_new.count()) if self.cb_new.itemData(i) is not None), -1)
-        self.cb_new.setCurrentIndex(first)
-        self.lb_hint.setText(t("options", n=len(rec)) if rec else t("none.compat"))
-        self.cb_new.blockSignals(False)
-        self._swap_preview()
-        self._show_check(self.swaps.get(f.index))
-        self._update_buttons()
-        self.plotter.set_focus(f.matrix[:3, 3])
-        self._recolor()
-
-    # ---------- lista: adicionar, remover, trocar modelo ----------
-    def _refill_list(self, select: int = -1):
-        self.lst.blockSignals(True); self.lst.clear()
-        for f in self.found:
-            self.lst.addItem(self._make_item(f))
-        self.lst.blockSignals(False)
-        self.status.setText(t("status.found", n=len(self.found)) if self.found else "")
-        if self.found:
-            self.lst.setCurrentRow(min(max(select, 0), len(self.found) - 1))
-            self.select(self.lst.currentRow())
+    def _choose(self, e: ScanbodyEntry | None):
+        self.new_entry = e
+        if e is None:
+            self.card_new.pic.setPixmap(icon("plus", theme.MUTED).pixmap(22, 22))
+            self.card_new.show_text(t("model.choose"), "")
         else:
-            self.select(-1)
-            self.render_scene()
+            try:
+                pm = preview_pixmap(e)
+                pm = QPixmap(pm)
+                pm.setDevicePixelRatio(3.7 if self._low else 2.2)
+                self.card_new.pic.setPixmap(pm)
+            except Exception:  # noqa: BLE001  (sem a imagem, o resto continua funcionando)
+                self.card_new.pic.setPixmap(icon("cylinder", theme.MUTED).pixmap(28, 28))
+            self.card_new.show_text(pretty(e), f"{family_name(e)} · {t('tip.height', h=_n(e.height, 1))}")
+        self._hint()
+        self._update()
+
+    def _hint(self):
+        """Avisa quando o modelo escolhido não é da mesma conexão de algum dos selecionados."""
+        sel, text, color = self._selected(), "", theme.MUTED
+        if sel and self.new_entry is None:
+            text = "" if self._fits(sel[0]) else t("none.compat")
+        elif sel:
+            wrong = [f for f in sel if self.new_entry.key not in self._fits(f)]
+            if wrong:
+                text, color = t("swap.other", names=", ".join(t("sb.n", n=f.index + 1) for f in wrong)), theme.WARN
+        self.lb_hint.setText(f"<span style='color:{color}'>{text}</span>" if text else "")
+        self.lb_hint.setVisible(bool(text))
 
     def _renumber(self):
         """Numera da esquerda para a direita e leva as trocas já feitas junto."""
         if len(self.found) > 1:
-            pos = np.array([f.fit.matrix[:3, 3] for f in self.found])
+            pos = np.array([f.matrix[:3, 3] for f in self.found])
             _, _, vt = np.linalg.svd(pos - pos.mean(0), full_matrices=False)
             self.found = [self.found[i] for i in np.argsort(pos @ vt[0])]
         for k, f in enumerate(self.found):
             f.index = k
         self.swaps = {sw.found.index: sw for sw in self.swaps.values() if any(sw.found is x for x in self.found)}
 
+    # ---------- clique no 3D ----------
     def eventFilter(self, obj, ev):
-        from PySide6.QtCore import QEvent
-        if ev.type() == QEvent.Resize and getattr(self, "marking", None) is not None and obj is self.plotter.interactor:
-            self.marking.place()
-            if self.area.on:
-                self.area.place()
-        if getattr(self, "area", None) is not None and self.area.on and obj is self.plotter.interactor \
-                and self.area.event(ev):
-            return True
-        if ev.type() == QEvent.Resize and obj is getattr(self, "panel", None):
-            QTimer.singleShot(0, self._fit_preview)  # depois que o painel distribuiu a altura
+        area = getattr(self, "area", None)
+        if area is not None and area.on and obj is self.plotter.interactor:
+            if ev.type() == QEvent.Resize:
+                area.place()
+            if area.event(ev):
+                return True
         return super().eventFilter(obj, ev)
-
-    def _fit_preview(self):
-        """Tela baixa: a prévia 3D da troca some quando não sobra espaço para ela (em vez de virar uma faixa)."""
-        try:
-            pv = self.swap_view.interactor
-        except RuntimeError:
-            return
-        # 1) a lista pede todas as linhas (tem prioridade sobre a prévia)
-        n = self.lst.count()
-        row, frame = self._list_metrics()
-        lay = self.panel.layout()
-        if n:
-            self.lst.setMaximumHeight(n * row + frame)
-        lay.activate()
-        # 2) a prévia some se ficou sem espaço, e volta quando a janela crescer
-        if pv.isVisible() and pv.height() < 44:
-            pv.hide()
-            self._pv_room = self.panel.height()
-            lay.activate()
-        elif not pv.isVisible() and self.panel.height() >= getattr(self, "_pv_room", 0) + 50:
-            pv.show()
-            lay.activate()
-        # 3) só linhas inteiras (uma linha cortada parecia o texto de baixo passando por cima da lista)
-        if n:
-            fit = max(2, (self.lst.height() - frame) // row)
-            if fit < n:
-                self.lst.setMaximumHeight(fit * row + frame)
 
     def _event_xy(self):
         # o observador recebe o estilo de interação (giro), não o interactor: a posição vem do interactor
@@ -1119,41 +903,26 @@ class ScanbodyView(QWidget):
     def _on_press(self, _obj, _ev):
         self._press_xy = self._event_xy()
 
-    def _on_release(self, obj, _ev):
+    def _on_release(self, _obj, _ev):
         p0, self._press_xy = self._press_xy, None
-        if p0 is None or self.btn_add.isChecked():
+        if p0 is None or self._adding or self._busy or not self.found:
             return
         x, y = self._event_xy()
         if abs(x - p0[0]) + abs(y - p0[1]) > 4:  # foi um giro, não um clique
             return
         import vtk
         picker = vtk.vtkCellPicker(); picker.SetTolerance(0.0005)
-        hit = picker.Pick(x, y, 0, self.plotter.renderer)
-        if self.marking.on:
-            if hit:
-                self.marking.add(np.asarray(picker.GetPickPosition(), float))
-            else:
-                self.marking.deselect()
-            return
-        if hit:
-            self._clicked_3d(picker.GetPickPosition())
+        if picker.Pick(x, y, 0, self.plotter.renderer):
+            self._clicked_3d(np.asarray(picker.GetPickPosition(), float))
 
     def _clicked_3d(self, pos):
         """Clique no 3D em cima de um scanbody = selecionar na lista (Ctrl soma à seleção)."""
-        if self.btn_add.isChecked() or self._busy or not self.found or pos is None:
-            return
-        from PySide6.QtWidgets import QApplication
-        pos = np.asarray(pos, float)
         best, bd = None, 1.2
         for f in self.found:
             sw = self.swaps.get(f.index)
-            if sw is not None:
-                v = np.asarray(sw.new.mesh.vertices) @ sw.matrix[:3, :3].T + sw.matrix[:3, 3]
-            elif f.heat_mesh is not None:
-                v = np.asarray(f.heat_mesh.vertices)
-            else:
-                continue
-            d = float(np.min(np.linalg.norm(v - pos, axis=1)))
+            m, e = (sw.matrix, sw.new) if sw else (f.matrix, f.entry)
+            local = (pos - m[:3, 3]) @ m[:3, :3]
+            d = float(np.linalg.norm(np.asarray(e.mesh.vertices) - local, axis=1).min())
             if d < bd:
                 best, bd = f, d
         if best is None:
@@ -1162,17 +931,23 @@ class ScanbodyView(QWidget):
         if QApplication.keyboardModifiers() & Qt.ControlModifier:
             item.setSelected(not item.isSelected())
         else:
-            self.lst.setCurrentRow(best.index)
+            self.lst.setCurrentItem(item)
 
+    # ---------- adicionar, remover, corrigir o modelo ----------
     def toggle_add_mode(self, on: bool):
-        if self.scan is None or self._busy:
-            self.btn_add.setChecked(False)
-            return
-        if on:
-            self.status.setText("")
+        if on and self.scan is not None and not self._busy:
+            self._adding = True
+            self._say("")
             self.area.start()
         else:
-            self._stop_picking()
+            self._stop_adding()
+        self._update()
+
+    def _stop_adding(self):
+        if self._adding:
+            self._adding = False
+            self.area.stop()
+            self.set_click_picking(False)
 
     def set_click_picking(self, on: bool):
         """Liga/desliga o clique que escolhe o ponto da arcada (na pintura ele fica desligado)."""
@@ -1184,366 +959,350 @@ class ScanbodyView(QWidget):
             self.plotter.enable_surface_point_picking(callback=self._picked, show_message=False, show_point=False,
                                                       left_clicking=True)
 
-    def _stop_picking(self):
-        self.area.stop()
-        self.set_click_picking(False)
-        self.btn_add.setChecked(False)
-        self.status.setText(t("status.found", n=len(self.found)) if self.found else "")
-
     def keyPressEvent(self, e):
-        if self.marking.on and self.marking.active is not None:
-            if e.key() in (Qt.Key_Delete, Qt.Key_Backspace):
-                self.marking.delete_active(); return
-            if e.key() == Qt.Key_Escape:
-                self.marking.deselect(); return
-        if e.key() == Qt.Key_Escape and self.btn_add.isChecked():
-            self._stop_picking()
-            return
-        super().keyPressEvent(e)
+        if e.key() == Qt.Key_Escape and self._adding:
+            self._stop_adding(); self._update()
+        elif e.key() == Qt.Key_Delete and not self._adding and self.lst.hasFocus():
+            self.remove_selected()
+        else:
+            super().keyPressEvent(e)
 
     def _picked(self, point):
-        if point is None or self._busy or self.scan is None:
-            return
-        self._stop_picking()
-        self._painted = None
-        self._search(_add_work, np.asarray(point, float))
+        if point is not None and not self._busy and self.scan is not None:
+            self._painted = None
+            self._search(find_at, np.asarray(point, float))
 
     def search_area(self):
         """Botão da pintura: procura um scanbody só na área pintada."""
-        if self._busy or self.scan is None or self.area.mask is None or not self.area.mask.any():
-            return
-        self._painted = self.area.mask.copy()
-        self._stop_picking()
-        self._search(_area_work, self._painted)
+        if not self._busy and self.scan is not None and self.area.mask is not None and self.area.mask.any():
+            self._painted = self.area.mask.copy()
+            self._search(find_in_area, self._painted)
 
-    def _search(self, work, where):
-        # o "para cima" é o da arcada: o eixo de um scanbody achado pode estar inclinado
-        known = [f.entry for f in self.found]
-        self._busy = True
+    def _search(self, find, where):
+        self._stop_adding()
         self._loading(t("loading.add"), Path(self.scan_path).name, busy=True)
-        self._update_buttons()
-        start_task(self, work, self.scan, self.entries, where, None, known, len(self.found),
-                   on_done=self._add_done, on_fail=self._fail)
+        start_task(self, _search_work, find, self.scan, self.entries, where, [f.entry for f in self.found],
+                   len(self.found), on_done=self._add_done, on_fail=self._fail)
 
-    def _add_done(self, r):
-        self._busy = False
-        self.stack.setCurrentIndex(PAGE_VIEW)
-        f = r["found"]
-        if f is not None and any(np.linalg.norm(f.fit.matrix[:3, 3] - o.fit.matrix[:3, 3]) < 3.0 for o in self.found):
+    def _add_done(self, f):
+        self._idle()
+        if f is None:
+            self._update()
+            QMessageBox.information(self, t("btn.add"), t("area.none" if self._painted is not None else "add.none"))
+            self._adding = True  # a área volta pintada: dá para corrigir e tentar de novo
+            self.area.start(self._painted)
+        elif any(np.linalg.norm(f.matrix[:3, 3] - o.matrix[:3, 3]) < 3.0 for o in self.found):
             QMessageBox.information(self, t("btn.add"), t("add.already"))
-            f = None
-        elif f is None:
-            painted = getattr(self, "_painted", None)
-            QMessageBox.information(self, t("btn.add"), t("area.none") if painted is not None else t("add.none"))
-            if painted is not None:  # a área volta pintada: dá para corrigir e tentar de novo
-                self._update_buttons()
-                self.btn_add.setChecked(True)
-                self.area.start(painted)
-                return
-        if f is not None:
+        else:
             self.found.append(f)
             self._renumber()
-            self._refill_list(next(i for i, x in enumerate(self.found) if x is f))
-            self.render_scene()
-        self._update_buttons()
+            self._scene()
+            self._fill_list(next(i for i, x in enumerate(self.found) if x is f))
+        self._update()
 
     def remove_selected(self):
-        if self.scan is None or not (0 <= self.current < len(self.found)) or self._busy:
+        """Tira da lista os selecionados (achados que não são scanbody): voltam a ser parte da arcada."""
+        gone = self._selected()
+        if self._busy or not gone:
             return
-        f = self.found.pop(self.current)
-        self.swaps.pop(f.index, None)
+        row = self.current
+        self.found = [f for f in self.found if all(f is not g for g in gone)]
         self._renumber()
-        self._refill_list(self.current)
-        self.render_scene()
+        self._dirty = bool(self.swaps)
+        self._scene()
+        self._fill_list(min(row, len(self.found) - 1))
+
+    def confirm(self):
+        """O usuário conferiu: o modelo e o comprimento dos selecionados estão certos."""
+        for f in self._selected():
+            f.confirmed = True
+        self._dress_all()
+        self.select(self.current)
+
+    def _length_chosen(self, _i):
+        entry = next((e for e in self.entries if e.key == self.cb_length.currentData()), None)
+        if entry is None or not (0 <= self.current < len(self.found)):
+            return
+        me = self.found[self.current]
+        if entry.key == me.entry.key:
+            self.confirm()
+            return
+        self._refit([f for f in self._selected() if any(e.key == entry.key for e in f.equivalents)] or [me], entry)
 
     def change_model(self):
-        if self.scan is None or self._busy or not (0 <= self.current < len(self.found)):
+        sel = self._selected()
+        if self._busy or not sel:
             return
-        f = self.found[self.current]
-        dlg = ModelPicker(self.entries, f.entry, self)
-        if dlg.exec() != QDialog.Accepted:
-            return
-        entry = next((e for e in self.entries if e.key == dlg.chosen()), None)
-        if entry is None:
-            return
-        self._busy = True
-        self._loading(t("loading.refit"), pretty(entry), busy=True)
-        self._update_buttons()
-        self._refit_row = self.current
-        start_task(self, _refit_work, self.scan, f, entry, self.entries, on_done=self._refit_done, on_fail=self._fail)
+        dlg = ModelPicker(self.entries, self.found[self.current].entry, self)
+        entry = next((e for e in self.entries if e.key == dlg.chosen()), None) if dlg.exec() == QDialog.Accepted else None
+        dlg.deleteLater()
+        if entry is not None:
+            self._refit(sel, entry)
 
+    def _refit(self, founds, entry):
+        self._loading(t("loading.refit"), pretty(entry), busy=True)
+        start_task(self, _refit_work, self.scan, founds, entry, self.entries, on_done=self._refit_done, on_fail=self._fail)
+
+    def _refit_done(self, pairs):
+        self._idle()
+        reset = False
+        for old, nf in pairs:
+            row = next((i for i, x in enumerate(self.found) if x is old), None)
+            if row is not None and nf is not None:
+                reset |= self.swaps.pop(old.index, None) is not None
+                self.found[row] = nf
+        chosen = {id(nf) for _, nf in pairs}
+        self._scene()
+        self._fill_list(self.current)
+        self.lst.blockSignals(True)
+        for i, f in enumerate(self.found):
+            if id(f) in chosen:
+                self.lst.item(i).setSelected(True)
+        self.lst.blockSignals(False)
+        self._selection_changed()
+        if reset:
+            self._say(t("model.swapreset"), theme.WARN)
+        if any(nf is None for _, nf in pairs):
+            QMessageBox.information(self, t("btn.model"), t("model.fail"))
+
+    # ---------- troca ----------
     def pick_swap_model(self):
         if not (0 <= self.current < len(self.found)):
             return
-        f = self.found[self.current]
-        seen = {str(x.path) for x in (f.equivalents or [f.entry])}
-        rec = []
-        for e in compatible_many(f.equivalents or [f.entry], self.entries):
-            if str(e.path) not in seen:
-                seen.add(str(e.path)); rec.append(e)
-        cur = next((x for x in self.entries if x.key == self.cb_new.currentData()), None)
-        dlg = ModelPicker(self.entries, cur, self, recommended=rec, note="")
+        fits = self._fits(self.found[self.current])
+        rec = sorted((e for e in self.entries if e.key in fits), key=lambda e: (e.manufacturer.lower(), e.name.lower()))
+        dlg = ModelPicker(self.entries, self.new_entry, self, recommended=rec, note="")
         dlg.setWindowTitle(t("panel.swapto"))
-        if dlg.exec() == QDialog.Accepted and dlg.chosen():
-            i = self.cb_new.findData(dlg.chosen())
-            if i >= 0:
-                self.cb_new.setCurrentIndex(i)
+        if dlg.exec() == QDialog.Accepted:
+            e = next((x for x in self.entries if x.key == dlg.chosen()), None)
+            if e is not None:
+                self._choose(e)
+        dlg.deleteLater()
 
-    def _swap_preview(self):
-        e = next((x for x in self.entries if x.key == self.cb_new.currentData()), None)
-        self.btn_pick.setText(("▾  " + pretty(e)) if e is not None else "▾")
-        try:
-            show_preview(self.swap_view, e)
-        except Exception:  # noqa: BLE001
-            pass
-
-    def copy_model(self):
-        """Usa o modelo deste scanbody em outro(s): sem procurar na lista de novo."""
-        if self.scan is None or self._busy or not (0 <= self.current < len(self.found)):
-            return
-        src = self.found[self.current]
-        dlg = TargetPicker([(f.index, f"{t('sb.n', n=f.index + 1)}  ·  {pretty(f.entry)}") for f in self.found if f is not src], self)
-        if dlg.exec() != QDialog.Accepted or not dlg.chosen():
-            return
-        targets = [f for f in self.found if f.index in dlg.chosen()]
-        self._busy = True
-        self._loading(t("loading.copy", n=len(targets)), pretty(src.entry), busy=True)
-        self._update_buttons()
-        start_task(self, _refit_many, self.scan, targets, src.entry, self.entries,
-                   on_done=self._copy_done, on_fail=self._fail)
-
-    def _copy_done(self, r):
-        self._busy = False
-        self.stack.setCurrentIndex(PAGE_VIEW)
-        reset = False
-        for old, nf in r["pairs"]:
-            row = next((i for i, x in enumerate(self.found) if x is old), None)
-            if row is None or nf is None:
-                continue
-            reset |= self.swaps.pop(old.index, None) is not None
-            self.found[row] = nf
-        self._refill_list(self.current)
-        if reset:
-            self.lb_check.setText(f"<span style='color:{theme.WARN}'>{t('model.swapreset')}</span>")
-        self.render_scene()
-        self._update_buttons()
-
-    def _refit_done(self, r):
-        self._busy = False
-        self.stack.setCurrentIndex(PAGE_VIEW)
-        nf = r["found"]
-        row = self._refit_row
-        if nf is None or not (0 <= row < len(self.found)):
-            QMessageBox.information(self, t("btn.model"), t("model.fail"))
-            self._update_buttons()
-            return
-        had_swap = self.found[row].index in self.swaps
-        self.swaps.pop(self.found[row].index, None)
-        self.found[row] = nf
-        self._refill_list(row)
-        if had_swap:
-            self.lb_check.setText(f"<span style='color:{theme.WARN}'>{t('model.swapreset')}</span>")
-        self.render_scene()
-        self._update_buttons()
-
-    # ---------- troca ----------
     def do_swap(self):
-        if not (0 <= self.current < len(self.found)):
+        new, sel = self.new_entry, self._selected()
+        if new is None or self._busy or not sel:
             return
-        new = next((e for e in self.entries if e.key == self.cb_new.currentData()), None)
-        if new is None:
-            return
-        sw = None
-        for f in self._selected():
-            s_ = make_swap(self.scan, f, new)
-            self.swaps[f.index] = s_
-            item = self.lst.item(f.index)
-            item.setText(self._item_text(f)); item.setIcon(self._make_item(f).icon())
-            if f.index == self.current:
-                sw = s_
-        self._show_check(sw or s_)
-        self._update_buttons()
-        self.render_scene()
+        for f in sel:
+            self.swaps[f.index] = make_swap(self.scan, f, new)
+        recent = self.settings.value("scanbody/recent", []) or []
+        recent = [recent] if isinstance(recent, str) else list(recent)
+        self.settings.setValue("scanbody/recent", [new.key] + [k for k in recent if k != new.key][:11])
+        self._changed_swaps()
+        moved = [c for c in (check_swap(f, self.swaps[f.index]) for f in sel) if not c.ok]
+        if moved:
+            self._say(t("check.bad.body", d=_n(max(c.platform_shift for c in moved), 3)), theme.DANGER)
 
     def undo_swap(self):
-        f = self.found[self.current] if 0 <= self.current < len(self.found) else None
-        if f is None or f.index not in self.swaps:
-            return
-        del self.swaps[f.index]
-        self.lst.item(f.index).setText(self._item_text(f))
-        self.lst.item(f.index).setIcon(self._make_item(f).icon())
-        self._show_check(None)
-        self._update_buttons()
-        self.render_scene()
+        for f in self._selected():
+            self.swaps.pop(f.index, None)
+        self._changed_swaps()
 
-    def _show_check(self, sw: Swap | None):
-        if sw is None:
-            self.lb_check.setText("")
-            return
-        c = check_swap(sw.found, sw)
-        if c.ok:  # tudo certo: não precisa avisar
-            self.lb_check.setText("")
-            return
-        self.lb_check.setText(f"<span style='color:{theme.DANGER}'><b>{t('check.bad.title')}</b></span><br>"
-                              f"{t('check.bad.body', d=_n(c.platform_shift, 3))}")
+    def _changed_swaps(self):
+        self._dirty = bool(self.swaps)
+        self._say("")
+        self._dress_all()
+        self._bodies()
+        self._update()
 
     # ---------- salvar ----------
     def export(self):
-        if self.scan is None or not self.swaps:
+        if self.scan is None or not self.swaps or self._busy:
+            return
+        doubt = [t("sb.n", n=f.index + 1) for f in self.found if f.index in self.swaps and unsure(f)]
+        if doubt and QMessageBox.question(self, t("save.title"), t("save.doubt", names=", ".join(doubt))) != QMessageBox.Yes:
             return
         src = Path(self.scan_path)
         ext = src.suffix.lower() if src.suffix.lower() in (".stl", ".ply") else ".stl"
-        path, _ = QFileDialog.getSaveFileName(self, t("save.title"), str(src.with_name(src.stem + " - " + t("save.suffix") + ext)),
-                                              "STL (*.stl);;PLY (*.ply)")
+        kinds = {".stl": "STL (*.stl)", ".ply": "PLY (*.ply)"}
+        path, _ = QFileDialog.getSaveFileName(self, t("save.title"), str(src.with_name(f"{src.stem} - {t('save.suffix')}{ext}")),
+                                              ";;".join(kinds.values()), kinds[ext])
         if not path:
             return
-        if Path(path).suffix.lower() not in (".stl", ".ply"):
+        if Path(path).suffix.lower() not in kinds:
             path += ext
-        self._busy = True
+        if Path(path).resolve() == src.resolve():  # o escaneamento original nunca é substituído
+            QMessageBox.warning(self, t("save.title"), t("save.original"))
+            return
+        self._saved_doubt = doubt
         self._loading(t("loading.saving"), Path(path).name, busy=True)
-        # em segundo plano: a tela de espera aparece já no centro (o painel sai) e o anel continua girando
-        start_task(self, _save_work, self.scan, list(self.swaps.values()), path,
-                   on_done=self._saved, on_fail=self._save_fail)
+        start_task(self, _save_work, self.scan, list(self.swaps.values()), path, on_done=self._saved, on_fail=self._save_fail)
 
     def _save_fail(self, tb):
-        self._busy = False
-        self.stack.setCurrentIndex(PAGE_VIEW)
-        last = (str(tb).strip().splitlines() or [""])[-1]  # a última linha do erro (sem o rastreio todo)
-        QMessageBox.critical(self, t("save.title"), t("save.fail", e=last))
+        self._idle(); self._update()
+        self._error(t("save.title"), tb)
 
     def _saved(self, res):
-        path, chk = res["path"], res["check"]
-        self._busy = False
-        self.stack.setCurrentIndex(PAGE_VIEW)
-        self.status.setText(Path(path).name)
-        ok_pos = chk["deslocamento_arcada"] < 0.001
-        ok_dep = chk["deslocamento_plataforma"] < 0.01
-        QMessageBox.information(
-            self, t("saved.title"),
-            f"{Path(path).name}\n\n"
-            f"{'✔' if ok_pos else '✖'} {t('saved.pos', d=_n(chk['deslocamento_arcada'], 4), n=chk['pontos_arcada'])}\n"
-            f"{'✔' if ok_dep else '✖'} {t('saved.depth', d=_n(chk['deslocamento_plataforma'], 3))}")
+        self._idle()
+        self._dirty = False
+        head = f"✔ {t('saved.title')}: {Path(res['path']).name}<br>"
+        if self._saved_doubt:  # sem o modelo confirmado, não dá para garantir a profundidade
+            self._say(f"{head}{t('q.unsure')}: {', '.join(self._saved_doubt)}", theme.WARN)
+        else:
+            self._say(head + t("saved.ok"), theme.OK)
+        self._update()
 
     # ---------- cena ----------
-    def render_scene(self, *_args, reset: bool = False):
+    def _scene(self, reset: bool = False):
+        """A arcada sem os scanbodies. Só é refeita quando muda o que sai dela: selecionar e trocar mexem só nas peças."""
         pl = self.plotter
         if self.scan is None:
             return
-        keep_cam = None if reset else pl.camera_position
-        pl.clear()
-        pl.enable_lightkit()  # clear() remove as luzes
         faces = np.asarray(self.scan.faces)
         drop = np.zeros(len(faces), bool)
-        # o lugar do scanbody original sai da malha opaca e aparece meio transparente (já detectado ou trocado)
         for f in self.found:
-            if getattr(f, "removed", None) is not None:
-                drop |= f.removed
-        for sw in self.swaps.values():
-            drop |= sw.removed
-        base = faces[~drop]
-        if len(base):
-            mesh = pv.PolyData.from_regular_faces(np.asarray(self.scan.vertices), base)
-            mesh = mesh.compute_normals(split_vertices=False, consistent_normals=False, auto_orient_normals=False)
-            mesh.point_data["rgb"] = np.tile(SCAN_COLOR, (mesh.n_points, 1))
-            a = pl.add_mesh(mesh, scalars="rgb", rgb=True, name="scan", **LOOK)
-            a.prop.interpolation = "phong"
-        if self.ck_ghost.isChecked() and drop.any():  # fantasma: o que foi retirado da malha original
-            gm = pv.PolyData.from_regular_faces(np.asarray(self.scan.vertices), faces[drop])
-            pl.add_mesh(gm, color="#d9d4c8", opacity=0.35, name="ghost", smooth_shading=True)
-        sel = {self.lst.row(i) for i in self.lst.selectedItems()} | {self.current}
-        if self.gum is not None and self.ck_gum.isChecked():  # escaneamento da gengiva: referência, não vai no arquivo
-            pl.add_mesh(pv.PolyData.from_regular_faces(np.asarray(self.gum.vertices, float), np.asarray(self.gum.faces)), color="#e7a9a4", opacity=0.55, name="gum", smooth_shading=True)
+            drop |= f.removed
+        key = np.packbits(drop).tobytes()
+        if reset:
+            pl.clear(); pl.enable_lightkit()  # clear() remove as luzes
+        if reset or key != self._drop_key:
+            self._drop_key = key
+            v = np.asarray(self.scan.vertices)
+            for name, part in (("scan", faces[~drop]), ("ghost", faces[drop])):
+                pl.remove_actor(name, render=False)
+                if not len(part):
+                    continue
+                mesh = pv.PolyData.from_regular_faces(v, part)
+                mesh.point_data.active_normals = np.asarray(self.scan.vertex_normals, np.float32)
+                if name == "scan":
+                    mesh.point_data["rgb"] = np.tile(SCAN_COLOR, (mesh.n_points, 1))
+                    a = pl.add_mesh(mesh, scalars="rgb", rgb=True, name=name, render=False, reset_camera=False, **LOOK)
+                else:
+                    a = pl.add_mesh(mesh, color="#d9d4c8", name=name, render=False, reset_camera=False, **LOOK)
+                a.prop.interpolation = "phong"
+        self._bodies(render=False)
+        if reset:
+            self._look_top()
+        else:
+            pl.render()
+
+    def _bodies(self, render: bool = True):
+        """As peças: a achada (com o mapa do encaixe) ou, se trocada, a nova."""
+        pl = self.plotter
+        if self.scan is None:
+            return
+        for n in [n for n in pl.actors if str(n).startswith("body")]:
+            pl.remove_actor(n, render=False)
+        opts = dict(render=False, reset_camera=False)
+        self._parts = {}
         for f in self.found:
             sw = self.swaps.get(f.index)
             if sw is not None:
                 m = sw.new.mesh.copy(); m.apply_transform(sw.matrix)
-                col = _tint(NEW_COLOR) if f.index in sel else NEW_COLOR
-                a = pl.add_mesh(_poly(m, col), scalars="rgb", rgb=True, name=f"new{f.index}", **LOOK)
-                a.prop.interpolation = "phong"
-                if f.index == self.current:
-                    old = sw.found.entry.mesh.copy(); old.apply_transform(sw.found.matrix)
-                    pl.add_mesh(pv.wrap(old), color=OLD_COLOR, opacity=0.38, name=f"old{f.index}", smooth_shading=True)
+                self._parts[f.index] = _poly(m, NEW_COLOR)
             elif f.heat_mesh is not None:
-                col = fit_colors(f.distances, HEAT_MAX) if self.ck_heat.isChecked() else NEW_COLOR
-                if f.index in sel:
-                    col = _tint(col)
-                a = pl.add_mesh(_poly(f.heat_mesh, col), scalars="rgb", rgb=True, name=f"heat{f.index}", **LOOK)
-                a.prop.interpolation = "phong"
-        if keep_cam is not None:
-            pl.camera_position = keep_cam
-        else:
-            up = estimate_up(self.scan)  # vista oclusal, com a arcada inteira no quadro
-            ctr = np.asarray(self.scan.bounds).mean(0)
-            side = np.asarray(pl.camera.up, float)
-            side = side - up * float(side @ up)
-            if np.linalg.norm(side) < 0.2:
-                side = np.cross(up, [1.0, 0, 0] if abs(up[0]) < 0.9 else [0, 0, 1.0])
-            pl.camera_position = [tuple(ctr + up * 100.0), tuple(ctr), tuple(side / np.linalg.norm(side))]
-            pl.reset_camera()
-        pl.render()
+                self._parts[f.index] = _poly(f.heat_mesh, NEW_COLOR)
+        for i, mesh in self._parts.items():
+            pl.add_mesh(mesh, scalars="rgb", rgb=True, name=f"body{i}", **opts, **LOOK)
+        self._colors(render=False)
+        self._visibility(render=render)
 
-    def _recolor(self):
-        """Seleção mudou: troca só a cor dos scanbodies (a arcada não é redesenhada → sem travar)."""
-        if self.scan is None:
-            return
-        pl = self.plotter
-        sel = {self.lst.row(i) for i in self.lst.selectedItems()} | {self.current}
+    def _colors(self, render: bool = True):
+        """Seleção ou mapa mudou: troca só a cor das peças."""
+        sel = {f.index for f in self._selected()}
         for f in self.found:
             sw = self.swaps.get(f.index)
-            if sw is not None:
-                name, base = f"new{f.index}", NEW_COLOR
-            elif f.heat_mesh is not None:
-                name = f"heat{f.index}"
-                base = fit_colors(f.distances, HEAT_MAX) if self.ck_heat.isChecked() else NEW_COLOR
-            else:
+            mesh = self._parts.get(f.index)
+            if mesh is None:
                 continue
-            actor = pl.actors.get(name)
-            if actor is None:
-                continue
-            mesh = actor.mapper.dataset
-            col = np.asarray(_tint(base) if f.index in sel else base)
-            if col.ndim == 1:
-                col = np.tile(col, (mesh.n_points, 1))
-            if len(col) == mesh.n_points:
-                mesh.point_data["rgb"] = col.astype(np.uint8) if col.max() > 1.0 else (col * 255).astype(np.uint8)
-        # o antigo em âmbar aparece só no scanbody atual já trocado
-        for name in [n for n in pl.actors if str(n).startswith("old")]:
-            pl.remove_actor(name, render=False)
-        sw = self.swaps.get(self.current)
-        if sw is not None:
-            old = sw.found.entry.mesh.copy(); old.apply_transform(sw.found.matrix)
-            pl.add_mesh(pv.wrap(old), color=OLD_COLOR, opacity=0.38, name=f"old{self.current}", smooth_shading=True,
-                        render=False)
-        pl.render()
+            col = fit_colors(f.distances, HEAT_MAX) if sw is None and self.btn_heat.isChecked() else NEW_COLOR
+            col = np.asarray(_tint(col) if f.index in sel else col)
+            if col.max() <= 1.0:
+                col = col * 255
+            mesh.point_data["rgb"] = np.broadcast_to(col[..., :3], (mesh.n_points, 3)).astype(np.uint8)
+        if render:
+            self.plotter.render()
 
-    def _update_buttons(self):
-        has = 0 <= self.current < len(self.found)
-        f = self.found[self.current] if has else None
-        can_new = has and self.cb_new.count() > 0 and self.cb_new.currentData() is not None
-        done = bool(has and f.index in self.swaps)
-        self.btn_swap.setEnabled(bool(can_new) and not self._busy)
-        nsel = len(self.lst.selectedItems())
-        self.btn_swap.setText("  " + (t("btn.swap.n", n=nsel) if nsel > 1 else t("btn.swap.again") if done else t("btn.swap")))
-        self.panel.setVisible(self.scan is not None and self.stack.currentIndex() == PAGE_VIEW and not self.marking.on)
-        self.btn_undo.setVisible(done)
-        self.cb_new.setEnabled(has and not self._busy)
-        self.btn_add.setEnabled(self.scan is not None and not self._busy)
-        self.btn_rm.setEnabled(has and not self._busy)
-        self.btn_model.setEnabled(has and not self._busy and bool(self.entries))
-        self.btn_copy.setEnabled(has and not self._busy and len(self.found) > 1)
-        self.btn_export.setEnabled(bool(self.swaps) and not self._busy)
-        self.legend.setVisible(self.scan is not None and self.ck_heat.isChecked() and not self.marking.on)
-        self.btn_new.setVisible(self.scan is not None and not self._busy)
+    def _visibility(self, render: bool = True):
+        """Antes (o escaneamento como veio), a malha original por cima e o escaneamento da gengiva."""
+        for name, a in self.plotter.actors.items():
+            name = str(name)
+            if name == "ghost":
+                a.SetVisibility(self._before or self.btn_ghost.isChecked())
+                a.prop.opacity = 1.0 if self._before else 0.35
+            elif name.startswith("body"):
+                a.SetVisibility(not self._before)
+            elif name == "gum":
+                a.SetVisibility(self.btn_gum.isChecked() and not self._before)
+        if render:
+            self.plotter.render()
+
+    def _hold(self, on: bool):
+        self._before = on
+        self._visibility()
+
+    def _look_top(self):
+        """Vista oclusal, com a arcada inteira no quadro."""
+        if self.scan is None:
+            return
+        up = estimate_up(self.scan)
+        if self.found:  # os scanbodies dizem para que lado é "para cima"
+            mean = np.mean([f.matrix[:3, 2] for f in self.found], axis=0)
+            up = up if up @ mean >= 0 else -up
+        cam = self.plotter.camera
+        side = np.asarray(cam.up, float)
+        side = side - up * float(side @ up)
+        if np.linalg.norm(side) < 0.2:
+            side = np.cross(up, [1.0, 0, 0] if abs(up[0]) < 0.9 else [0, 0, 1.0])
+        ctr = np.asarray(self.scan.bounds).mean(0)
+        self.plotter.camera_position = [tuple(ctr + up * 100.0), tuple(ctr), tuple(side / np.linalg.norm(side))]
+        self.plotter.reset_camera(bounds=self.scan.bounds.T.ravel())
+        self.plotter.camera.zoom(1.25)
+        self.plotter.render()
+
+    def _look_close(self):
+        """De perto e de lado no scanbody selecionado, vendo pelo lado de fora da arcada."""
+        if not (0 <= self.current < len(self.found)):
+            return
+        f = self.found[self.current]
+        axis = f.matrix[:3, 2]
+        top = f.matrix[:3, 3] + axis * (f.entry.platform_z + 0.6 * f.entry.height)
+        out = top - np.asarray(self.scan.vertices).mean(0)
+        out = out - axis * float(out @ axis)
+        out = out / np.linalg.norm(out) if np.linalg.norm(out) > 1e-3 else f.matrix[:3, 0]
+        look = out + 0.8 * axis
+        self.plotter.camera_position = [tuple(top + look / np.linalg.norm(look) * 45.0), tuple(top), tuple(axis)]
+        self.plotter.reset_camera_clipping_range()
+        self.plotter.render()
+
+    # ---------- escaneamento da gengiva (só para conferir) ----------
+    def _gum_clicked(self, on: bool):
+        if self.gum is not None:
+            self._visibility()
+            return
+        self.btn_gum.setChecked(False)
+        if on:
+            self.load_gum()
+
+    def load_gum(self):
+        """Escaneamento só da gengiva (sem os scanbodies), no mesmo referencial do scanner: para conferir se o
+        implante ficou no lugar. Só aparece na tela; não entra no arquivo salvo."""
+        if self._busy or self.scan is None:
+            return
+        path, _ = QFileDialog.getOpenFileName(self, t("btn.gum"), str(Path(self.scan_path).parent), self._filter())
+        if not path:
+            return
+        self._loading(t("loading.arch"), Path(path).name, busy=True)
+        start_task(self, disposable(lambda progress: _open_scan(path)), on_done=self._gum_done, on_fail=self._fail)
+
+    def _gum_done(self, mesh):
+        self._idle()
+        self.gum = mesh
+        pm = pv.PolyData.from_regular_faces(np.asarray(mesh.vertices), np.asarray(mesh.faces))
+        pm.point_data.active_normals = np.asarray(mesh.vertex_normals, np.float32)
+        self.plotter.add_mesh(pm, color="#e7a9a4", opacity=0.55, name="gum", render=False, reset_camera=False)
+        self.btn_gum.setChecked(True)
+        self._visibility()
+        self._update()
 
     def unsaved(self) -> bool:
         """Há trocas feitas e ainda não exportadas (o Scope pergunta antes de refazer as telas)."""
-        return bool(self.swaps)
+        return self._dirty
 
     def shutdown(self):
-        if getattr(self, "_thread", None) is not None and self._thread.isRunning():
+        if self._thread is not None and self._thread.isRunning():
             self._thread.quit()  # sem esperar: a janela fecha na hora (ver widgets.finish_tasks)
         self.plotter.close()
-        self.swap_view.close()
 
 
 def link_pages(views: dict) -> None:
