@@ -1,5 +1,17 @@
 # Changelog
 
+## Occlusal adjustment 0.5.0
+
+* New virtual articulator. Open the bite in millimeters, slide the lower jaw forward, to each side or back with the teeth in contact, and export the arches in that position.
+* A transparent articulator is drawn around the arches, with the incisal pin and its table. It can be hidden.
+* While the jaw moves, only the points that really touch are colored, and the smallest gap at the front and at the back is shown.
+* Midline tool: turn the scan inside the articulator, or go back to the midline Scope found.
+* Average values from published studies, all adjustable. A bite scanned in protrusion or in a lateral position sets the condyle angles of the patient.
+* With a half arch the articulator is not offered, because it needs both sides.
+* The patient name is read from the file names and can be corrected.
+* Fixes a freeze that could happen when a calculation finished while the 3D view was being drawn.
+* Texts reviewed in the 12 languages.
+
 ## Scanbody swap 0.4.0
 
 * New simpler screen, in the same style as the occlusal adjustment: the scanbodies found, the model that goes in, and one button to swap them all.

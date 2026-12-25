@@ -116,7 +116,8 @@ DEV_FILES = {
                  "scope/gui/scanbody_view.py", "scope/gui/area_paint.py", "scope/gui/library_view.py"],
     "bite": ["scope/occlusion.py", "scope/heightmap.py", "scope/distance.py", "scope/analysis.py", "scope/views.py",
              "scope/bite_report.py", "scope/bitefit.py", "scope/scanbody_strip.py", "scope/gui/bite_view.py",
-             "scope/gui/bite_paint.py"],
+             "scope/gui/bite_paint.py", "scope/gui/bite_art.py", "scope/gui/art_dock.py", "scope/gui/art_ghost.py",
+             "scope/articulator.py", "scope/jaw_record.py", "scope/registration.py", "scope/patient.py"],
     "implantbar": ["scope/implantbar.py", "scope/construction.py", "scope/gui/implantbar_view.py"],
 }
 

@@ -261,7 +261,7 @@ def send():
 QTimer.singleShot(400, send); QTimer.singleShot(1200, app.quit); app.exec()
 print(got); sys.exit(got != ["C:/a b/lib.rar", "C:/x.zip"])
 '''
-    r = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, env={**__import__("os").environ, "PYTHONPATH": str(ROOT / "src")})
+    r = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, env={**__import__("os").environ, "QT_QPA_PLATFORM": "windows", "PYTHONPATH": str(ROOT / "src")})
     assert r.returncode == 0, r.stdout + r.stderr
 
 

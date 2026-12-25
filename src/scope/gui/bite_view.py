@@ -12,7 +12,7 @@ from pathlib import Path
 import numpy as np
 from PySide6.QtCore import Qt, QTimer, Signal
 from PySide6.QtWidgets import (
-    QButtonGroup, QFileDialog, QFrame, QHBoxLayout, QInputDialog, QLabel, QMessageBox, QPushButton, QSlider,
+    QButtonGroup, QFileDialog, QFrame, QHBoxLayout, QLineEdit, QLabel, QMessageBox, QPushButton, QSlider,
     QStackedWidget, QVBoxLayout, QWidget,
 )
 from pyvistaqt import QtInteractor
@@ -21,6 +21,8 @@ from ..colors import BASE_LOWER, BASE_UPPER, proximity_colors
 from ..i18n import num, t
 from ..meshes import SUPPORTED_MESH_EXTENSIONS, load_mesh, save_mesh
 from . import theme
+from .art_dock import touch_marks
+from .bite_art import BiteArt
 from .bite_paint import BitePaint
 from .icons import icon
 from .widgets import DropZone, LoadingRing, disposable, round_button, start_task
@@ -165,6 +167,7 @@ class BiteView(QWidget):
         self.data = None
         self._loaded = {}  # arquivo -> (caminho, malha)
         self._guess = False
+        self._named = ("", frozenset())                     # (nome achado nos arquivos, arquivos de onde veio)
         self._ignored = []
         self._busy = False
         self._closing = False
@@ -220,6 +223,8 @@ class BiteView(QWidget):
             b.clicked.connect(lambda _c=False, k=key: self._look(k))
         self.views["bite"].setChecked(True); self.views["bite"].setToolTip(t("bite.hint"))
         bar.addStretch(1)
+        self.btn_art = self._tool(t("bite.art"), "articulator", t("bite.art.tip"), check=True)
+        self.btn_art.toggled.connect(self._art_toggled); bar.addWidget(self.btn_art)
         self.btn_before = self._tool(t("bite.hold"), "undo", t("bite.hold.tip"))
         self.btn_before.pressed.connect(lambda: self._set_view(before=True))
         self.btn_before.released.connect(lambda: self._set_view(before=False))
@@ -231,6 +236,7 @@ class BiteView(QWidget):
         self.plotter.set_background(theme.VIEW_BOTTOM, top=theme.VIEW_TOP)
         self.plotter.enable_anti_aliasing("fxaa")
         vl.addWidget(self.plotter.interactor, 1)
+        self.art = BiteArt(self); vl.addWidget(self.art)
         iren = self.plotter.iren
         iren.add_observer("MiddleButtonPressEvent", self._mid_press)
         iren.add_observer("MiddleButtonReleaseEvent", self._mid_release)
@@ -241,7 +247,9 @@ class BiteView(QWidget):
         pl = QVBoxLayout(pf); pl.setContentsMargins(14, 12, 14, 14); pl.setSpacing(8)
         head = QHBoxLayout(); head.setSpacing(10)
         b = round_button("back", white=False, size=36); b.setToolTip(t("nav.home")); b.clicked.connect(self.back)
-        ttl = QLabel(t("bite.title")); ttl.setObjectName("h2")
+        ttl = QLabel(t("bite.title")); ttl.setObjectName("h2"); ttl.ensurePolished()
+        if ttl.sizeHint().width() > 196:                   # nome comprido (russo): letra menor em vez de cortar
+            ttl.setStyleSheet(f"font-size: {max(9.5, 14 * 190 / ttl.sizeHint().width()):.1f}pt;")
         self.btn_new = QPushButton(); self.btn_new.setIcon(icon("plus", theme.TEXT)); self.btn_new.setFixedSize(34, 34)
         self.btn_new.setToolTip(t("bite.new")); self.btn_new.setCursor(Qt.PointingHandCursor)
         self.btn_new.setStyleSheet("padding: 0;")
@@ -254,6 +262,8 @@ class BiteView(QWidget):
             c = self.cards[key] = _ArchCard(t(f"bite.{key}"))
             c.clicked.connect(lambda _c=False, k=key: self.browse(k))
             pl.addWidget(c)
+        self.patient = QLineEdit(); self.patient.setPlaceholderText(t("bite.patient.ph")); self.patient.setMinimumHeight(34); self.patient.setToolTip(t("bite.patient.tip"))
+        pl.insertWidget(pl.count() - len(JAWS), self.patient)
         self.btn_swap = self._link(t("bite.swap"), "rerun"); self.btn_swap.clicked.connect(self.swap)
         pl.addWidget(self.btn_swap)
         pl.addSpacing(8)
@@ -351,6 +361,15 @@ class BiteView(QWidget):
         self._guess = False
         self._changed()
 
+    def _name_it(self):
+        """Nome do paciente pelo nome dos arquivos. O que a pessoa corrigiu fica enquanto os arquivos forem do mesmo paciente."""
+        from ..patient import patient_name
+        files = frozenset(p for p in self.paths.values() if p); old, had = self._named; name = patient_name(sorted(files)) if files else ""
+        mine = self.patient.text().strip() != old
+        if not files or not mine or (had and not had & files and (name != old or not name)):
+            self.patient.setText(name)
+        self._named = name, files
+
     def new(self):
         if self._busy:
             return
@@ -413,6 +432,8 @@ class BiteView(QWidget):
         done, free = self.data is not None, not self._busy
         for key, card in self.cards.items():
             card.show_file(self.paths[key]); card.setEnabled(free)
+        if frozenset(p for p in self.paths.values() if p) != self._named[1]:
+            self._name_it()
         self.btn_new.setVisible(any(self.paths.values())); self.btn_new.setEnabled(free)
         self.status.setVisible(bool(self.status.text()))
         both = all(self.paths[j] for j in JAWS)
@@ -426,8 +447,27 @@ class BiteView(QWidget):
         self.btn_other.setVisible(done and not painting and len(self.data["fit"].options) > 1)
         self.btn_other.setEnabled(free)
         self.btn_paint.setVisible(done and not painting); self.btn_paint.setEnabled(free and len(self._poly) == 2)
-        for b in (self.btn_before, self.btn_colors, *self.views.values()):
+        for b in (self.btn_before, self.btn_colors, self.btn_art, *self.views.values()):
             b.setEnabled(done and free)
+        hemi = done and bool(self.data["hemi"])               # sem os dois lados não há como montar no articulador
+        self.btn_art.setToolTip(t("bite.art.hemi" if hemi else "bite.art.tip")); self.btn_art.setEnabled(done and free and not hemi)
+        if hemi or not done or painting:                           # outro arquivo, outro encaixe: o articulador recomeça
+            self.btn_art.setChecked(False)
+        self._save_text()
+
+    def _save_text(self):
+        self.btn_save.setText("  " + t("bite.art.export" if self.art.moved() else "bite.export"))
+
+    def _art_toggled(self, on):
+        self._stop_flight()
+        if on and self._only != "bite":                    # antes de ligar: o articulador enquadra o aparelho inteiro
+            self._look("bite")
+        self.art.set_on(on)
+        self.art_moved()
+
+    def art_moved(self):
+        """A mandíbula andou no articulador: a cena mostra a posição, e o botão de exportar diz que é ela que sai."""
+        self._save_text(); self._stop_flight(); self._apply()
 
     # ---------- encaixe ----------
     def run(self):
@@ -480,6 +520,7 @@ class BiteView(QWidget):
         self._buccal(r["upper"])
         self._update()
         self._land(np.eye(4))
+        self.art._early.start(900)                         # depois da chegada, monta o articulador para o clique
 
     def _result_text(self):
         d = self.data
@@ -519,7 +560,9 @@ class BiteView(QWidget):
         self.data["d_lo"], self.data["d_up"] = r["after"][1]["lower"].signed, r["after"][1]["upper"].signed
         self._result_text()
         self._update()
-        if start is not None:
+        self.art.sync()                                    # a oclusão de partida mudou
+        self.art._early.start(1200)                        # e o articulador já fica montado para o clique
+        if start is not None and not self.art.moved():
             self._land(start)
         else:
             self._apply()
@@ -542,9 +585,9 @@ class BiteView(QWidget):
             return
         self._stop_flight()
         shift = self._height() - self.data["height"]
-        self._pose = _lift(self.data["result"].matrix, self.data["fit"].axis, shift)
+        self._pose = self.art.matrix() @ _lift(self.data["result"].matrix, self.data["fit"].axis, shift)
         self._set_pose(self._pose)
-        if self._show_colors:
+        if self._show_colors and not self.art.moved():
             for jaw in JAWS:
                 self._paint_colors(jaw, self.data["after"][1][jaw].signed - shift)
         self.plotter.render()
@@ -595,7 +638,8 @@ class BiteView(QWidget):
     def _paint_colors(self, jaw: str, signed):
         pm = self._poly[jaw]
         base = self._base(jaw)
-        pm["rgb"] = np.tile(base, (pm.n_points, 1)) if signed is None else \
+        moved = self.art.moved() and not self._show_before
+        pm["rgb"] = np.tile(base, (pm.n_points, 1)) if signed is None else touch_marks(pm.points, signed, base) if moved else \
             proximity_colors(signed, scale_penetration=PENETRATION, proximity_range=PROXIMITY_RANGE, base=base)
         pm.Modified()
 
@@ -604,10 +648,13 @@ class BiteView(QWidget):
         if self.data is None or len(self._poly) != 2:
             return
         src = self.data["before" if self._show_before else "after"][1]
-        self._pose = np.eye(4) if self._show_before else np.array(self.data["result"].matrix)
+        moved = self.art.moved() and not self._show_before
+        if moved:                                          # andando, sem cor; parada, o contato medido ali
+            src = self.art.fields
+        self._pose = np.eye(4) if self._show_before else self.art.matrix() @ np.asarray(self.data["result"].matrix)
         self._set_pose(self._pose)
         for jaw in JAWS:
-            self._paint_colors(jaw, src[jaw].signed if self._show_colors else None)
+            self._paint_colors(jaw, src[jaw].signed if self._show_colors and src is not None else None)
             shown = self._only in ("bite", jaw)
             self._actor[jaw].SetVisibility(shown)
             self._actor[jaw].prop.opacity = self._opacity[jaw]
@@ -760,6 +807,9 @@ class BiteView(QWidget):
         out = (mid.mean(0) if len(mid) else mean) - chord
         out -= (out @ up) * up
         front = out / np.linalg.norm(out) if np.linalg.norm(out) > 1e-6 else vt[1]
+        a = self.art.art if self.art.on else None
+        if a is not None:                                  # com o articulador, a vista é a do aparelho
+            up, front = a.h_up, a.h_front
         center = t.mean(0)
         r = float(np.linalg.norm(v.max(0) - v.min(0)))
         cam = self.plotter.camera
@@ -773,12 +823,14 @@ class BiteView(QWidget):
     def _out_name(self, jaw: str, ext: str | None = None) -> str:
         src = Path(self.paths[jaw])
         ext = ext or (src.suffix.lower() if src.suffix.lower() in (".stl", ".ply") else ".stl")
-        return src.stem + " - " + t("bite.suffix") + ext
+        return src.stem + " - " + (self.art.suffix() if self.art.moved() and ext != ".pdf" else t("bite.suffix")) + ext
 
     def save(self):
-        """Exporta as duas arcadas na posição encaixada (a superior fica onde estava; a inferior, encaixada)."""
+        """Exporta as duas arcadas na posição da tela: em oclusão ou, com o articulador, aberta ou deslizada. A superior fica
+        onde estava."""
         if self.data is None or self._busy:
             return
+        self.art._start_play(None)                         # sai a posição em que a mandíbula parou
         folder = QFileDialog.getExistingDirectory(self, t("bite.export"), str(Path(self.paths["lower"]).parent))
         if not folder:
             return
@@ -791,7 +843,10 @@ class BiteView(QWidget):
                 name = f"{p.stem} ({t('bite.' + key)}){p.suffix}"
             taken.add(name.lower())
             return str(Path(folder) / name)
-        items = [(self.data[jaw], where(jaw)) for jaw in JAWS]
+        lower = self.data["lower"]
+        if self.art.moved():
+            lower = lower.copy(); lower.apply_transform(self.art.matrix())
+        items = [(m, where(jaw)) for jaw, m in (("upper", self.data["upper"]), ("lower", lower))]
         exist = [Path(p).name for _m, p in items if Path(p).exists()]
         if exist and QMessageBox.question(self, t("bite.export"), t("bite.overwrite", f=", ".join(exist))) != QMessageBox.Yes:
             return
@@ -814,16 +869,13 @@ class BiteView(QWidget):
             return
         if not path.lower().endswith(".pdf"):
             path += ".pdf"
-        name, ok = QInputDialog.getText(self, t("bite.report"), t("bite.patient.ph"))
-        if not ok:
-            return
         from PySide6.QtGui import QDesktopServices, QGuiApplication
         from PySide6.QtCore import QUrl
         from ..analysis import AnalysisSettings
         from ..bite_report import build
         QGuiApplication.setOverrideCursor(Qt.WaitCursor)
         try:
-            build(path, dict(self.data, patient=name.strip()),
+            build(path, dict(self.data, patient=self.patient.text().strip()),
                   AnalysisSettings(target_penetration=PENETRATION))  # renderiza fora da tela: precisa da thread da interface (alguns segundos)
         except Exception as exc:  # noqa: BLE001
             QGuiApplication.restoreOverrideCursor()
